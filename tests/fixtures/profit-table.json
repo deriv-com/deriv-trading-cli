@@ -1,0 +1,1 @@
+{"echo_req":{"profit_table":1},"msg_type":"profit_table","profit_table":{"count":1,"transactions":[{"buy_price":10.50,"contract_id":281003281608,"contract_type":"CALL","payout":19.50,"purchase_time":1793619442,"sell_price":19.50,"sell_time":1793619742,"transaction_id":561003281608,"underlying_symbol":"R_100"}]}}

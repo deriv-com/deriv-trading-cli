@@ -1,0 +1,65 @@
+{
+  "ws": {
+    "proposal": {
+      "socket": "public"
+    },
+    "ticks": {
+      "socket": "public"
+    },
+    "time": {
+      "socket": "public"
+    },
+    "balance": {
+      "socket": "account"
+    },
+    "ping": {
+      "socket": "account"
+    },
+    "portfolio": {
+      "socket": "account"
+    },
+    "buy": {
+      "socket": "account",
+      "refused": "`deriv api` doesn't send buy: use `deriv trade buy` instead.",
+      "use_instead": "deriv trade buy"
+    },
+    "logout": {
+      "socket": "account",
+      "refused": "`deriv api` doesn't send logout: use `deriv auth logout` instead.",
+      "use_instead": "deriv auth logout"
+    }
+  },
+  "rest": [
+    {
+      "method": "GET",
+      "path": "/trading/v1/options/accounts"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/health",
+      "sign_in": false
+    },
+    {
+      "method": "POST",
+      "path": "/test/v1/echo"
+    },
+    {
+      "method": "POST",
+      "path": "/trading/v1/options/accounts",
+      "refused": "`deriv api` doesn't send this request: use `deriv accounts create` instead.",
+      "use_instead": "deriv accounts create"
+    },
+    {
+      "method": "POST",
+      "path": "/trading/v1/options/accounts/{account_id}/reset-demo-balance",
+      "refused": "`deriv api` doesn't send this request: use `deriv accounts reset-demo` instead.",
+      "use_instead": "deriv accounts reset-demo"
+    },
+    {
+      "method": "POST",
+      "path": "/trading/v1/options/accounts/{accountId}/otp",
+      "refused": "`deriv api` doesn't send this request: the one-time session URL is a secret the CLI never prints. Send account calls with `deriv api ws`.",
+      "use_instead": "deriv api ws (the URL is a secret)"
+    }
+  ]
+}

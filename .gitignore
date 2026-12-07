@@ -1,0 +1,29 @@
+# Node
+node_modules/
+coverage/
+*.tsbuildinfo
+
+# Build output
+dist/
+
+# Env and secrets
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs
+*.log
+npm-debug.log*
+
+# Local tooling scaffolding, never committed.
+.claude/skills/
+.buildwright/
+.worktree/
+*.rejected

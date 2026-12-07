@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Account or trading question
+    url: https://deriv.com/help-centre
+    about: For questions about your Deriv account, deposits or trades, contact Deriv support. Never post tokens, account IDs or balances here.
+  - name: Report a security vulnerability
+    url: https://github.com/deriv-com/deriv-trading-cli/security/advisories/new
+    about: Report security issues privately, not in a public issue. You can also email security@deriv.com.

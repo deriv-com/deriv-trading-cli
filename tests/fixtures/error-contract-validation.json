@@ -1,0 +1,1 @@
+{"echo_req":{"proposal":1},"error":{"code":"ContractBuyValidationError","message":"Invalid contract type."},"msg_type":"proposal"}

@@ -1,0 +1,46 @@
+# The CI history scan (ci.yml, secrets-scan) reads this file. gitleaks's
+# default rules have no pattern for Deriv's PAT and OAuth access token
+# prefixes or for Deriv account IDs, so this extends the defaults with those
+# three rules. Only deriv-account-id has an allowlist, limited to known fakes.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "deriv-pat"
+description = "Deriv personal access token"
+regex = '''(?:^|[^A-Za-z0-9])(pat_[A-Za-z0-9_-]{16,})'''
+secretGroup = 1
+keywords = ["pat_"]
+
+[[rules]]
+id = "deriv-ory-access-token"
+description = "Deriv OAuth access token"
+regex = '''(?:^|[^A-Za-z0-9])(ory_at_[A-Za-z0-9_-]{16,})'''
+secretGroup = 1
+keywords = ["ory_at_"]
+
+[[rules]]
+id = "deriv-account-id"
+description = "Deriv account ID that is not a placeholder"
+regex = '''(?:^|[^A-Za-z0-9]|\b)([A-Z]{3}[0-9]{8})(?:[^0-9]|$)'''
+secretGroup = 1
+
+# regexes: the placeholder form tests and docs use; five known fakes: the
+# three IDs that were renamed to placeholders, which git history from before
+# the rename can still hold, the API's schema example ID, and a made-up
+# "unknown account" ID (grouped so the content scan in
+# tests/public-repo.test.ts does not read them as IDs). paths: copies of
+# deriv-api-v2's schemas, which the content scan also skips. Add nothing else
+# without a reviewed reason.
+[[rules.allowlists]]
+condition = "OR"
+regexTarget = "secret"
+regexes = [
+  '''^[A-Z]{3}9000000[0-9]$''',
+  '''^(?:ROT900000(?:17|98|99)|DOT9(?:0004580|9999999))$''',
+]
+paths = [
+  '''^schemas/''',
+  '''^tests/fixtures/schemas/''',
+]

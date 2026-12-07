@@ -1,0 +1,18 @@
+version: 2
+updates:
+  # Keeps the SHA-pinned actions current.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  # Keeps npm-shrinkwrap.json current: the dev tools and the CLI's runtime
+  # dependencies, which ship to users in the package.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # @types/node stays on the lowest supported major (Node 22, from
+    # package.json `engines`), so code that needs a newer Node fails type-check.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]

@@ -1,0 +1,77 @@
+name: Publish to npm
+
+# Publishes @deriv-com/trading-cli to npm when the release bot publishes a
+# GitHub Release for a production_V<YYYYMMDD>_<n> tag; a GitHub pre-release
+# never runs the job. The job runs in the `npm` environment, so a required
+# reviewer approves each publish first.
+# scripts/publish-preflight.mjs runs before anything is installed or built and
+# refuses to publish, with one message per missing item, while package.json is
+# private or has no license or repository, the version is the placeholder
+# 0.0.0 or a prerelease version, the repo isn't public, there's no production
+# client ID, the version is already on npm, the tag isn't a production tag,
+# the release commit isn't on `origin/master` (the checkout fetches the full
+# history for that), or the release commit's `ci.yml` push run hasn't completed
+# with success (`actions: read` and `github.token` let it ask the GitHub API).
+# `npm ci --ignore-scripts` installs without running any dependency's install
+# script or `prepare` while the job can request an npm OIDC token. The
+# production build follows it and scripts/check-dist.mjs checks the result.
+# `npm publish --ignore-scripts` stops `prepare` from rebuilding for staging.
+# Rights come from npm trusted publishing (OIDC). NPM_TOKEN, on the `npm`
+# environment, is only for a first publish if npm needs the package to exist
+# before it can be linked, and is removed afterwards.
+# The logs and summary hold only the package name, version and tag.
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # A GitHub pre-release never runs the job. startsWith ignores case; the
+    # preflight checks the exact tag form.
+    if: startsWith(github.event.release.tag_name, 'production_V') && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      # Actions are pinned to a commit SHA, with the version in the trailing comment.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+      - run: node scripts/publish-preflight.mjs
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          REPO_VISIBILITY: ${{ github.event.repository.visibility }}
+          DERIV_CLI_CLIENT_ID: ${{ vars.DERIV_CLI_CLIENT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+        env:
+          DERIV_CLI_ENV: production
+          DERIV_CLI_CLIENT_ID: ${{ vars.DERIV_CLI_CLIENT_ID }}
+      - run: node scripts/check-dist.mjs
+      - run: npm publish --provenance --access public --ignore-scripts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - run: |
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          echo "Published $NAME@$VERSION from $RELEASE_TAG." >> "$GITHUB_STEP_SUMMARY"
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}

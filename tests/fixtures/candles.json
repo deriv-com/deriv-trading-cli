@@ -1,0 +1,1 @@
+{"candles":[{"close":8428.82,"epoch":1793619360,"high":8428.82,"low":8418.65,"open":8419.20},{"close":8423.08,"epoch":1793619420,"high":8431.74,"low":8423.08,"open":8425.78}],"echo_req":{"ticks_history":"R_100","end":"latest","count":10,"style":"candles","granularity":60},"msg_type":"candles","pip_size":2.0}
