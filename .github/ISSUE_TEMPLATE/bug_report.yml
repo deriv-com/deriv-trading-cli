@@ -1,0 +1,23 @@
+name: Bug report
+description: Report something that doesn't work as expected in the Deriv Trading CLI.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never paste tokens, account IDs or balances, or one-time WebSocket URLs.** Replace them with made-up values, such as the account ID `ROT90000002`.
+  - type: input
+    id: version
+    attributes:
+      label: CLI version
+      description: The output of `deriv --version`, or the version you tried to install if that command doesn't run.
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: The command you ran, what you expected and what you saw.
+    validations:
+      required: true

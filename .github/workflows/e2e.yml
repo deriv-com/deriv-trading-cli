@@ -1,0 +1,155 @@
+name: E2E
+run-name: "E2E | ${{ inputs.environment || 'staging' }} | ${{ inputs.test_suite || (github.event_name == 'schedule' && 'regression') || 'smoke' }}"
+
+# Runs the end-to-end suites on the built CLI: the signed-in suite
+# (npm run test:e2e:signed-in) with the test account, then the public suite
+# (npm run test:e2e). smoke runs every public test, a short signed-in check
+# on the demo account, and on the real account one declined buy card and one
+# buy at the smallest stake, sold at once; regression runs every test,
+# including every real-account confirmation card. Pull request
+# runs are smoke on staging, scheduled runs are regression on staging, and a
+# run started by hand picks both. A run started by hand with package_version
+# set is the post-release sanity check: it installs that version of
+# @deriv-com/trading-cli from npm instead of building, checks the installed
+# version, and runs smoke on production against the installed deriv. Its
+# reporter prints each test's name and pass or fail, and for a failure the
+# command and check that failed, never an account ID, contract ID, run ID or
+# API reply.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: The environment the CLI is built for and tested against
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
+        required: true
+      test_suite:
+        description: smoke (public tests and a short signed-in check) or regression (every test)
+        type: choice
+        options:
+          - smoke
+          - regression
+        default: smoke
+        required: true
+      package_version:
+        description: A published version of @deriv-com/trading-cli, such as 1.2.3, to install from npm and test instead of a build; needs production and smoke
+        type: string
+        default: ""
+        required: false
+  schedule:
+    - cron: "0 0 * * 1-5"
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  TARGET: ${{ inputs.environment || 'staging' }}
+  SUITE: ${{ inputs.test_suite || (github.event_name == 'schedule' && 'regression') || 'smoke' }}
+  E2E_PACKAGE_VERSION: ${{ inputs.package_version || '' }}
+
+jobs:
+  e2e:
+    # A fork's pull request never runs on the static-IP runner or gets the account secrets. Dependabot's
+    # pull requests get no Actions or environment secrets, so they skip the job too.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    # Every run on one environment uses the same demo account, so runs on one environment never overlap.
+    # Runs on one environment queue one after another. GitHub keeps only the newest waiting run, so a
+    # waiting run (a pull request check or the nightly regression) is cancelled when another run queues
+    # behind it; rerun it from the Actions page. A skipped job never joins the queue.
+    concurrency:
+      group: e2e-${{ inputs.environment || 'staging' }}
+      cancel-in-progress: false
+    runs-on: github-hosted-playwright01
+    # The account and user agent secrets live in this environment, and the production client ID variable lives in
+    # e2e-production only. e2e-staging has no branch rule; e2e-production allows only the master branch and production_V* tags.
+    environment: e2e-${{ inputs.environment || 'staging' }}
+    needs: user-agent-guard
+    # The sum of every hook and test time limit in the run's suite, sign-in and setup (E2E-029).
+    timeout-minutes: ${{ (inputs.test_suite || (github.event_name == 'schedule' && 'regression') || 'smoke') == 'regression' && 155 || 105 }}
+    steps:
+      # A package run tests only a published production package with smoke, so any other input fails before anything is installed.
+      - id: package-input
+        shell: bash
+        run: |
+          if [ -z "$E2E_PACKAGE_VERSION" ]; then exit 0; fi
+          if ! [[ "$E2E_PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "package_version must be a version number such as 1.2.3."; exit 1; fi
+          if [ "$TARGET" != production ]; then echo "package_version needs environment set to production."; exit 1; fi
+          if [ "$SUITE" != smoke ]; then echo "package_version needs test_suite set to smoke."; exit 1; fi
+      # Actions are pinned to a commit SHA, with the version in the trailing comment.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # A package run skips the checkout's prepare build, so only the published package's own build is tested.
+      - id: install
+        shell: bash
+        run: if [ -n "$E2E_PACKAGE_VERSION" ]; then npm ci --ignore-scripts; else npm ci; fi
+      # Neither suite rebuilds in CI (the public step sets E2E_SKIP_BUILD), so both run on this build. A production
+      # source build holds the client ID in E2E_PRODUCTION_CLIENT_ID, set to the official production app's ID once
+      # it is live, and a missing production value stays empty; a staging build always uses the official staging
+      # app. With package_version set, this step is skipped and both suites run the
+      # installed package, with its own production client ID.
+      - id: build
+        if: env.E2E_PACKAGE_VERSION == ''
+        run: npm run build
+        env:
+          DERIV_CLI_ENV: ${{ env.TARGET }}
+          DERIV_CLI_CLIENT_ID: ${{ env.TARGET == 'production' && vars.E2E_PRODUCTION_CLIENT_ID || '' }}
+      # The published package, installed without running its scripts; the suites run its deriv through E2E_CLI.
+      - id: package
+        if: env.E2E_PACKAGE_VERSION != ''
+        shell: bash
+        run: |
+          npm install -g --ignore-scripts "@deriv-com/trading-cli@$E2E_PACKAGE_VERSION"
+          echo "cli=$(npm prefix -g)/bin/deriv" >> "$GITHUB_OUTPUT"
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:signed-in
+        env:
+          DERIV_CLI_ENV: ${{ env.TARGET }}
+          E2E_SUITE: ${{ env.SUITE }}
+          E2E_CLI: ${{ steps.package.outputs.cli }}
+          E2E_EMAIL: ${{ env.TARGET == 'production' && secrets.E2E_PRODUCTION_EMAIL || env.TARGET == 'staging' && secrets.E2E_STAGING_EMAIL || '' }}
+          E2E_PASSWORD: ${{ env.TARGET == 'production' && secrets.E2E_PRODUCTION_PASSWORD || env.TARGET == 'staging' && secrets.E2E_STAGING_PASSWORD || '' }}
+          # The test user agent the environment's bot protection lets through; never printed.
+          E2E_USER_AGENT: ${{ secrets.E2E_USER_AGENT }}
+      # The public suite runs after a failed signed-in suite too; E2E_SKIP_BUILD keeps the build above, made for DERIV_CLI_ENV,
+      # and a package run tests the installed package instead.
+      - run: npm run test:e2e
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && (steps.build.outcome == 'success' || steps.package.outcome == 'success') }}
+        env:
+          DERIV_CLI_ENV: ${{ env.TARGET }}
+          E2E_SKIP_BUILD: "1"
+          E2E_CLI: ${{ steps.package.outputs.cli }}
+
+  # Fails when any file holds the test user agent. It has no concurrency group, so a run cancelled while waiting for
+  # the e2e job still gets its result, and the e2e job starts only after it passes.
+  user-agent-guard:
+    # The same fork and Dependabot skip as the e2e job.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    # The user agent secret lives in this environment.
+    environment: e2e-${{ inputs.environment || 'staging' }}
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # The secret is in this step's env only; the guard fails when it is empty and never prints it.
+      - id: user-agent-guard
+        env:
+          E2E_USER_AGENT: ${{ secrets.E2E_USER_AGENT }}
+        run: npx vitest run --config vitest.user-agent.config.ts -t "no file holds its value"

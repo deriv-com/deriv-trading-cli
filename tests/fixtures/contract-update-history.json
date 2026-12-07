@@ -1,0 +1,1 @@
+{"contract_update_history":[{"display_name":"Take profit","order_amount":5.00,"order_date":1793619500,"order_type":"take_profit","value":"8473.08"},{"display_name":"Stop loss","order_amount":-3.50,"order_date":1793619450,"order_type":"stop_loss","value":"8389.58"}],"echo_req":{"contract_id":250331908408,"contract_update_history":1},"msg_type":"contract_update_history"}

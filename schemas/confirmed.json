@@ -1,0 +1,56 @@
+{
+  "ws": {
+    "active_symbols": { "socket": "public" },
+    "auto_list_strategies": { "socket": "public" },
+    "contracts_for": { "socket": "public" },
+    "contracts_list": { "socket": "public" },
+    "proposal": { "socket": "public" },
+    "ticks": { "socket": "public" },
+    "ticks_history": { "socket": "public" },
+    "time": { "socket": "public" },
+    "trading_times": { "socket": "public" },
+    "auto_get": { "socket": "account" },
+    "auto_list": { "socket": "account" },
+    "auto_pause": { "socket": "account" },
+    "auto_stop": { "socket": "account" },
+    "balance": { "socket": "account" },
+    "contract_update_history": { "socket": "account" },
+    "forget": { "socket": "account" },
+    "forget_all": { "socket": "account" },
+    "ping": { "socket": "account" },
+    "portfolio": { "socket": "account" },
+    "profit_table": { "socket": "account" },
+    "proposal_open_contract": { "socket": "account" },
+    "statement": { "socket": "account" },
+    "transaction": { "socket": "account" },
+    "auto_resume": { "socket": "account", "refused": "`deriv api` doesn't send auto_resume: use `deriv auto resume` instead.", "use_instead": "deriv auto resume" },
+    "auto_start": { "socket": "account", "refused": "`deriv api` doesn't send auto_start: use `deriv auto start` instead.", "use_instead": "deriv auto start" },
+    "buy": { "socket": "account", "refused": "`deriv api` doesn't send buy: use `deriv trade buy` instead.", "use_instead": "deriv trade buy" },
+    "cancel": { "socket": "account", "refused": "`deriv api` doesn't send cancel: use `deriv trade cancel` instead.", "use_instead": "deriv trade cancel" },
+    "contract_update": { "socket": "account", "refused": "`deriv api` doesn't send contract_update: use `deriv trade update` instead.", "use_instead": "deriv trade update" },
+    "logout": { "socket": "account", "refused": "`deriv api` doesn't send logout: use `deriv auth logout` instead.", "use_instead": "deriv auth logout" },
+    "sell": { "socket": "account", "refused": "`deriv api` doesn't send sell: use `deriv trade sell` instead.", "use_instead": "deriv trade sell" }
+  },
+  "rest": [
+    { "method": "GET", "path": "/trading/v1/options/accounts" },
+    { "method": "GET", "path": "/v1/health", "sign_in": false },
+    {
+      "method": "POST",
+      "path": "/trading/v1/options/accounts",
+      "refused": "`deriv api` doesn't send this request: use `deriv accounts create` instead.",
+      "use_instead": "deriv accounts create"
+    },
+    {
+      "method": "POST",
+      "path": "/trading/v1/options/accounts/{account_id}/reset-demo-balance",
+      "refused": "`deriv api` doesn't send this request: use `deriv accounts reset-demo` instead.",
+      "use_instead": "deriv accounts reset-demo"
+    },
+    {
+      "method": "POST",
+      "path": "/trading/v1/options/accounts/{accountId}/otp",
+      "refused": "`deriv api` doesn't send this request: the one-time session URL is a secret the CLI never prints. Send account calls with `deriv api ws`.",
+      "use_instead": "deriv api ws (the URL is a secret)"
+    }
+  ]
+}

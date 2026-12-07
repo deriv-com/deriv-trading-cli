@@ -1,0 +1,713 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "version": "1.1.0",
+    "title": "Third Party API",
+    "description": "Deriv API provides programmatic access to trading services, account management, and market data across multiple trading platforms including CFDs, options, and peer-to-peer exchange. This REST API enables developers to integrate Deriv's trading infrastructure into their applications with comprehensive endpoints for account operations, trading activities, and real-time market information."
+  },
+  "paths": {
+    "/trading/v1/options/accounts": {
+      "get": {
+        "tags": [
+          "Options Trading"
+        ],
+        "summary": "List options trading accounts",
+        "description": "Returns every options trading account the authenticated user owns, including both real and demo accounts. Use this to discover the account IDs needed for placing trades, opening WebSocket connections, or resetting demo balances.",
+        "operationId": "3855391d-78e9-438b-b2db-b9aa41527add",
+        "security": [
+          {
+            "oauth2": [
+              "trade"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Deriv-App-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Application identifier"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OptionsAccount"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Metadata"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Options Trading"
+        ],
+        "summary": "Create an options trading account",
+        "description": "Opens a new options trading account for the authenticated user. The account type (real or demo) and currency are taken from the request body. The newly created account is returned in the response.",
+        "operationId": "800f51ec-2b2c-4493-9213-2f36a2c91cc0",
+        "security": [
+          {
+            "oauth2": [
+              "account_manage"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Deriv-App-ID",
+            "in": "header",
+            "required": true,
+            "description": "Application identifier used for Personal Access Token (PAT) authentication.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currency": {
+                    "type": "string",
+                    "description": "Account currency",
+                    "enum": [
+                      "USD"
+                    ]
+                  },
+                  "group": {
+                    "type": "string",
+                    "description": "Account group",
+                    "enum": [
+                      "row"
+                    ]
+                  },
+                  "account_type": {
+                    "type": "string",
+                    "description": "Account type",
+                    "enum": [
+                      "demo",
+                      "real"
+                    ]
+                  }
+                },
+                "required": [
+                  "currency",
+                  "group",
+                  "account_type"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK - returned when the account already exists (if the same parameters are provided)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OptionsAccount"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Metadata"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created - returned when a new account is created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OptionsAccount"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Metadata"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trading/v1/options/accounts/{account_id}/reset-demo-balance": {
+      "post": {
+        "tags": [
+          "Options Trading"
+        ],
+        "summary": "Reset a demo account's balance",
+        "description": "Resets the balance of the specified demo account back to its default starting amount. Only demo accounts owned by the authenticated user can be reset; calling this on a real account will be rejected.",
+        "operationId": "8e112353-992d-41ce-a91c-26f6d02db73c",
+        "security": [
+          {
+            "oauth2": [
+              "trade"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Deriv-App-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Application identifier"
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Options Trading account ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK - Demo balance reset successfully"
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trading/v1/options/accounts/{accountId}/otp": {
+      "post": {
+        "tags": [
+          "Options Trading"
+        ],
+        "summary": "Issue a one-time password for WebSocket authentication",
+        "description": "Issues a short-lived one-time password (OTP) that authenticates a subsequent WebSocket connection for the specified account. The response includes the OTP and a ready-to-use WebSocket URL with the OTP attached as a query parameter. The OTP is valid for 120 seconds and can be used only once — open the WebSocket connection promptly after calling this endpoint.",
+        "operationId": "d3b5f8e2-3c4a-4f7e-9f1e-2b6c8f9e4d2a",
+        "security": [
+          {
+            "oauth2": [
+              "trade"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Deriv-App-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Application identifier"
+          },
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Options Trading account ID that OTP is requested for"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OTP generated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "description": "OTP URL for websocket authentication"
+                        }
+                      },
+                      "required": [
+                        "url"
+                      ]
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Metadata"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/health": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Service health check",
+        "description": "Returns HTTP 200 when the gateway is up and able to serve traffic. Intended for use by load balancers, uptime monitors, and infrastructure probes. The endpoint requires no authentication and returns no body payload of interest — the HTTP status alone is the signal.",
+        "operationId": "604a39f2-81db-4ca5-ba34-3f9b67694d1a",
+        "responses": {
+          "200": {
+            "description": "OK - Service is healthy",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "examples": [
+                    "OK"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/test/v1/echo": {
+      "post": {
+        "summary": "Echo a name (test only)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EchoRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EchoRequest"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "oauth2": {
+        "type": "oauth2",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "https://oauth.deriv.com/oauth2/authorize",
+            "tokenUrl": "https://oauth.deriv.com/oauth2/token",
+            "scopes": {
+              "trade": "Access to trading operations",
+              "account_manage": "Write access for account creation and management",
+              "application_read": "Read-only access to your registered applications",
+              "payment": "Access to payment agent deposit and withdrawal operations"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "OptionsAccount": {
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "description": "Account ID",
+            "examples": [
+              "DOT90004580"
+            ]
+          },
+          "balance": {
+            "type": "number",
+            "description": "Account balance",
+            "examples": [
+              10000
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "description": "Account currency",
+            "examples": [
+              "USD"
+            ]
+          },
+          "group": {
+            "type": "string",
+            "description": "Account group",
+            "examples": [
+              "row"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "Account status",
+            "enum": [
+              "active",
+              "inactive"
+            ],
+            "examples": [
+              "active"
+            ]
+          },
+          "account_type": {
+            "type": "string",
+            "description": "Account type",
+            "enum": [
+              "demo",
+              "real"
+            ],
+            "examples": [
+              "demo"
+            ]
+          }
+        },
+        "required": [
+          "account_id",
+          "balance",
+          "currency",
+          "group",
+          "status",
+          "account_type"
+        ]
+      },
+      "Metadata": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "description": "The current endpoint",
+            "examples": [
+              "/trading/v1/options/accounts"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "DELETE"
+            ],
+            "description": "The current HTTP request method",
+            "examples": [
+              "GET"
+            ]
+          },
+          "timing": {
+            "type": "integer",
+            "format": "uint64",
+            "description": "Time for the API to serve the request in milliseconds.",
+            "examples": [
+              222
+            ]
+          }
+        },
+        "required": [
+          "endpoint",
+          "method",
+          "timing"
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "integer",
+                  "format": "int32",
+                  "default": 400,
+                  "description": "HTTP-equivalent status code for this error entry."
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "ValidationError",
+                    "FieldIsRequired",
+                    "Unauthorized",
+                    "RateLimit",
+                    "BadInputRequest",
+                    "InternalServerError",
+                    "AccountNotFound",
+                    "AccessDenied",
+                    "UnauthorizedAccess"
+                  ],
+                  "description": "One of the predefined error codes.",
+                  "examples": [
+                    "ValidationError"
+                  ]
+                },
+                "message": {
+                  "type": "string",
+                  "description": "Human-readable description of the error. Intended for logs and developer-facing surfaces; not guaranteed stable across versions."
+                },
+                "field": {
+                  "type": "string",
+                  "description": "Request element that caused the error (query param name, path param name, header name, or dot-joined body path). Omitted when not attributable to a single field."
+                }
+              },
+              "required": [
+                "status",
+                "code",
+                "message"
+              ]
+            },
+            "description": "List of Errors from the request"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Metadata"
+          }
+        },
+        "required": [
+          "meta",
+          "errors"
+        ]
+      },
+      "EchoRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

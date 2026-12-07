@@ -1,0 +1,1 @@
+{"echo_req":{"statement":1},"msg_type":"statement","statement":{"count":1,"transactions":[{"action_type":"buy","amount":-10.50,"balance_after":9989.50,"contract_id":281003281608,"longcode":"Win payout if Volatility 100 Index is strictly higher than entry spot at 5 minutes after contract start time.","transaction_id":561003281608,"transaction_time":1793619442}]}}

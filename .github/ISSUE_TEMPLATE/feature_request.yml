@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest a new command, option or behaviour for the Deriv Trading CLI.
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never paste tokens, account IDs or balances, or one-time WebSocket URLs.** Replace them with made-up values, such as the account ID `ROT90000002`.
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like the CLI to do?
+      description: The problem you want to solve and the command or option you have in mind.
+    validations:
+      required: true

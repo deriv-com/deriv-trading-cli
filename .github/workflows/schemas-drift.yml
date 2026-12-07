@@ -1,0 +1,139 @@
+name: Schemas drift check
+
+# Checks whether schemas/deriv-api-v2/ is behind the latest deriv-api-v2
+# production release on the public deriv-api-schemas mirror
+# (`node scripts/sync-schemas.mjs --check`). It reads the mirror over the
+# network, so it runs on a daily schedule and on manual dispatch only.
+# A red run means the copy is behind, the latest zip failed a check, or the
+# mirror couldn't be read; the captured output says which. A red run files one
+# issue and updates that same issue while it stays red; the first green run
+# closes it. The issue is titled with the latest release tag the check names,
+# or with the run's date when it names none, and found by its `schemas-drift`
+# label. A run that names a tag and gives a different title renames it, except
+# that a republished title for the same tag keeps its date. Only the default
+# branch files, updates or closes the issue.
+# It needs only GITHUB_TOKEN: no GitHub App and no secret. Updating the copy
+# stays a reviewed pull request that closes the issue.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+# A dispatch overlapping the schedule must not have both runs find no issue and
+# file one each. A running job is never cancelled, but GitHub keeps only the
+# newest pending run in the group and cancels an older pending one.
+concurrency:
+  group: schemas-drift-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      DRIFT_LABEL: schemas-drift
+    steps:
+      # Actions are pinned to a commit SHA, with the version in the trailing comment.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The script uses only Node built-ins, so nothing is installed.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          node scripts/sync-schemas.mjs --check 2>&1 | tee "$RUNNER_TEMP/schemas-drift.log"
+      - name: File or update the drift issue
+        if: >-
+          failure() && steps.check.outcome == 'failure'
+          && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/schemas-drift.log"
+          COLLAPSED="$RUNNER_TEMP/schemas-drift-collapsed.log"
+          BODY="$RUNNER_TEMP/schemas-drift-issue.md"
+          LIMIT=50000
+
+          cat > "$BODY" <<'MD'
+          The daily schemas drift check failed.
+
+          `node scripts/sync-schemas.mjs --check` exits non-zero when the pinned copy is behind the latest release, when the latest zip fails a check, and when the mirror can't be read. The output below says which.
+
+          Run `npm run sync-schemas`, review the diff, update `schemas/confirmed.json` if a confirmed call lost its schema, and open a pull request that closes this issue.
+
+          This issue is updated while the check stays red, and the first green run closes it.
+
+          MD
+          echo "Failing run: $RUN_URL" >> "$BODY"
+          echo >> "$BODY"
+
+          # Collapse every backtick run so the log can't close the fence.
+          if [ -f "$LOG" ]; then
+            sed 's/``*/`/g' "$LOG" > "$COLLAPSED"
+          else
+            echo "The check produced no output." > "$COLLAPSED"
+          fi
+          printf '```\n' >> "$BODY"
+          # head -c counts bytes, so iconv drops a character it cut in half.
+          head -c "$LIMIT" "$COLLAPSED" | iconv -c -f UTF-8 -t UTF-8 >> "$BODY" || true
+          printf '\n```\n' >> "$BODY"
+          if [ "$(wc -c < "$COLLAPSED")" -gt "$LIMIT" ]; then
+            echo >> "$BODY"
+            echo "The output above is cut to its first $LIMIT bytes; the run has the whole log." >> "$BODY"
+          fi
+
+          # Only a production tag named as the latest release, or the date, reaches the title.
+          # drift-title:start
+          DAY="$(date -u +%Y-%m-%d)"
+          TAG="$(grep -oE 'latest release \(?production_v[0-9]{8}_[0-9]+' "$LOG" 2>/dev/null | grep -oE 'production_v[0-9]{8}_[0-9]+' | head -n 1 || true)"
+          if [ -z "$TAG" ]; then
+            TITLE="The schemas drift check failed on $DAY"
+          elif grep -qF "latest release $TAG was republished" "$LOG" 2>/dev/null; then
+            TITLE="API schemas republished on $DAY: $TAG"
+          else
+            TITLE="API schemas are behind $TAG"
+          fi
+          # drift-title:end
+
+          gh label create "$DRIFT_LABEL" --force --color d93f0b --description "Opened by the daily schemas drift check"
+          # drift-file:start
+          LOOKUP="$(gh issue list --state open --limit 200 --json number,title,labels --jq 'map(select(any(.labels[]; .name == env.DRIFT_LABEL))) | .[0] // empty | "\(.number)\t\(.title)"')"
+          NUMBER="${LOOKUP%%$'\t'*}"
+          CURRENT="${LOOKUP#*$'\t'}"
+          if [ -n "$NUMBER" ]; then
+            # drift-update:start
+            EDIT=(--body-file "$BODY")
+            # A run with no tag keeps the title, and a republished title for the same tag keeps its date.
+            if [ -n "$TAG" ] && [ "$CURRENT" != "$TITLE" ] && ! [[ "$CURRENT" == "API schemas republished on "*": $TAG" && "$TITLE" == "API schemas republished on "*": $TAG" ]]; then EDIT+=(--title "$TITLE"); fi
+            gh issue edit "$NUMBER" "${EDIT[@]}"
+            # drift-update:end
+          else
+            gh issue create --title "$TITLE" --label "$DRIFT_LABEL" --body-file "$BODY"
+          fi
+          # drift-file:end
+      - name: Close the drift issue
+        if: >-
+          success()
+          && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh issue list --state open --limit 200 --json number,labels --jq 'map(select(any(.labels[]; .name == env.DRIFT_LABEL))) | .[].number' |
+            while read -r NUMBER; do
+              [ -n "$NUMBER" ] || continue
+              gh issue close "$NUMBER" --comment "The pinned schemas match the latest release again."
+            done
