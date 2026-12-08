@@ -329,7 +329,7 @@ export function turnOnMessage(key: SettingKey, settings: TradeSettings, accountI
     ...(problem === undefined ? [] : [problem]),
     lead[1],
     "",
-    `  ${listed.padEnd(width)}(this account only)`,
+    `  ${listed.padEnd(width)}(listed accounts only)`,
     `  ${all.padEnd(width)}(all your real accounts)`,
     "",
     ...(alsoYes ? ['--yes also needs "allow_real_with_yes", set the same way.'] : []),
