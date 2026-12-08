@@ -2,6 +2,7 @@ import { InvalidArgumentError, Option, type Command } from "commander";
 import { withSession, type AccountSession } from "./account-session.js";
 import { signedInAccount, withAccount, type Account, type GlobalOptions } from "./accounts.js";
 import type { CommandDeps } from "./command-deps.js";
+import { utcCalendarDate } from "./dates.js";
 import { CliError } from "./errors.js";
 import { ExitCode } from "./exit-codes.js";
 import { streamWriter, writeData } from "./output.js";
@@ -152,12 +153,7 @@ function safeWholeNumber(digits: string): number {
 
 /** The epoch seconds of 00:00:00 UTC on a real calendar day given as yyyy-mm-dd. */
 function parseDay(value: string): number {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  const [year, month, day] = (match?.slice(1) ?? []).map(Number);
-  if (year === undefined || month === undefined || day === undefined) throw new InvalidArgumentError("Enter a date as yyyy-mm-dd.");
-  const time = new Date(Date.UTC(year, month - 1, day));
-  if (time.getUTCFullYear() !== year || time.getUTCMonth() !== month - 1 || time.getUTCDate() !== day) {
-    throw new InvalidArgumentError("Enter a date as yyyy-mm-dd.");
-  }
+  const time = utcCalendarDate(value);
+  if (time === undefined) throw new InvalidArgumentError("Enter a date as yyyy-mm-dd.");
   return time.getTime() / 1000;
 }

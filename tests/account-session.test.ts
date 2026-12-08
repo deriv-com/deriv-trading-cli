@@ -166,6 +166,31 @@ describe("the session behaves as the public WebSocket", () => {
     });
   });
 
+  test("[ASES-004] [PAPI-003] an API error with an empty message falls back and keeps its code", async () => {
+    const started = await startAccountServers({
+      ws: (request, socket) => socket.send(JSON.stringify({ error: { code: "InvalidInput", message: "" }, req_id: request.req_id })),
+    });
+    const result = await run(["portfolio", "--output", "json"], started);
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stderr)).toEqual({
+      error: { code: "api_error", message: "The Deriv API returned an error.", exitCode: 1, apiCode: "InvalidInput" },
+    });
+    const table = await run(["portfolio", "--output", "table"], started);
+    expect(table.code).toBe(1);
+    expect(table.stdout).toBe("");
+    expect(table.stderr).toBe("Error: The Deriv API returned an error. (InvalidInput)\n");
+  });
+
+  test("[AUTH-033] [PAPI-003] a gateway API error with an empty message falls back in table output", async () => {
+    const started = await startAccountServers({
+      route: (request, response) => request.method === "GET" && (json(response, 400, { errors: [{ code: "InvalidInput", message: "" }] }), true),
+    });
+    const result = await run(["balance", "--output", "table"], started);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toBe("Error: The Deriv API returned an error. (InvalidInput)\n");
+  });
+
   test("[ASES-004] no reply exits 1 after the timeout and closes the connection", async () => {
     const started = await startAccountServers({ ws: () => {}, timeoutMs: 200 });
     const result = await run(["statement", "--output", "json"], started);

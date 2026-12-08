@@ -1457,6 +1457,12 @@ API's error code:
 
 In `table` mode the same error is `Error: Symbol R_999 invalid. (InvalidSymbol)`.
 
+When the API's message is empty or blank (only whitespace, control or format
+characters), `message` is the fixed text `The Deriv API returned an error.` and
+a non-blank error code is still kept as `apiCode`. A WebSocket error with no
+message gets the same text. A blank or missing error code leaves out
+`apiCode`.
+
 When `deriv quote`, `deriv trade buy` or `deriv auto start` gets an `api_error`
 with the `apiCode` `ContractBuyValidationError`, such as an unknown contract
 type, the error also carries a hint. In `table` mode the hint is the line after

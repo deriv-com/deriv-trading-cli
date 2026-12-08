@@ -347,6 +347,24 @@ describe("deriv market times", () => {
     expect(result.stderr).toContain("--date");
     expect(server.connections).toBe(0);
   });
+
+  test.each(["2026-02-30", "2026-13-01", "2026-02-29", "2026-04-31", "2026-00-10", "2026-01-00", "1900-02-29", "2100-02-29", "2026/02/30"])(
+    "[MKT-006] rejects the nonexistent calendar date %s without a connection",
+    async (date) => {
+      const server = await serve(() => {});
+      const result = await cli(["market", "times", "--date", date, "--output", "table"], server.url);
+      expect(result.code).toBe(2);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain("Invalid value for --date <date>. Enter today or a date as yyyy-mm-dd.");
+      expect(server.connections).toBe(0);
+    },
+  );
+
+  test.each(["today", "2026-02-28", "2024-02-29", "2000-02-29"])("[MKT-006] sends the real date %s", async (date) => {
+    const server = await serve(replyWith("trading-times.json"));
+    expect((await cli(["market", "times", "--date", date], server.url)).code).toBe(0);
+    expect(requestOf(server)).toEqual({ trading_times: date, req_id: 1 });
+  });
 });
 
 describe("deriv market contracts", () => {

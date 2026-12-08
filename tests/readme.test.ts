@@ -491,6 +491,13 @@ test("[PUB-014] Releasing tells maintainers how a release is made", () => {
   expect(releasing).not.toContain("once one is added");
 });
 
+test("[PAPI-003] Exit codes section says an empty or blank API message falls back", () => {
+  const codes = section("Exit codes").replace(/\s+/g, " ");
+  expect(codes).toContain(
+    "When the API's message is empty or blank (only whitespace, control or format characters), `message` is the fixed text `The Deriv API returned an error.` and a non-blank error code is still kept as `apiCode`. A WebSocket error with no message gets the same text. A blank or missing error code leaves out `apiCode`.",
+  );
+});
+
 const CONTRACTS_HINT = "Run `deriv market contracts <symbol>` to see the contract types and options for a symbol.";
 
 test("[CLX-005] Exit codes section shows the deriv market contracts hint in table and JSON", () => {

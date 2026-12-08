@@ -335,6 +335,29 @@ describe("gateway requests with a method and body", () => {
     }
   });
 
+  test("[AUTH-033] an API error body with an empty or blank message gets the fixed message and keeps its code and status", async () => {
+    for (const status of [400, 500]) {
+      for (const message of ["", "   ", "\u200B"]) {
+        for (const body of [{ errors: [{ code: "InvalidInput", message }] }, { error: { code: "BadRequest", message } }]) {
+          const stub = await gateway((_request, response) => json(response, status, body));
+          const error = await failure(post(stub.url));
+          expect(error.exitCode).toBe(1);
+          expect(error.code).toBe("api_error");
+          expect(error.message).toBe("The Deriv API returned an error.");
+          expect(error.apiCode).toBe("errors" in body ? "InvalidInput" : "BadRequest");
+          expect((error as GatewayStatusError).status).toBe(status);
+        }
+      }
+    }
+  });
+
+  test("[AUTH-010] [AUTH-033] an API error body with an empty message and a blank code omits the code", async () => {
+    const stub = await gateway((_request, response) => json(response, 400, { error: { code: "   ", message: "" } }));
+    const error = await failure(post(stub.url));
+    expect(error.message).toBe("The Deriv API returned an error.");
+    expect(error.apiCode).toBeUndefined();
+  });
+
   test("[AUTH-010] an API error that echoes the token gets a fixed message", async () => {
     const stub = await gateway((_request, response) => json(response, 400, { errors: [{ code: "Bad", message: "bad token tok-SECRET-1" }] }));
     const error = await failure(post(stub.url, "tok-SECRET-1"));

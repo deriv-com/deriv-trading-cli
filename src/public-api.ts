@@ -4,6 +4,7 @@ import { ExitCode } from "./exit-codes.js";
 import { isPlainObject } from "./objects.js";
 import type { Row } from "./output.js";
 import { isRawNumber, parseReply, type JsonValue } from "./raw-json.js";
+import { stripUnsafe } from "./unsafe-text.js";
 
 export const PUBLIC_WS_PATH = "/trading/v1/options/ws/public";
 export const PUBLIC_WS_URL = `wss://${API_HOST}${PUBLIC_WS_PATH}`;
@@ -295,12 +296,13 @@ function apiError(reply: Reply, secrets: readonly string[]): CliError | undefine
   return apiErrorFrom(error.code, typeof error.message === "string" ? error.message : HIDDEN_API_ERROR, secrets);
 }
 
-/** The `api_error` for an API error's code and message, or undefined when the message isn't a string; a message holding a secret gets a fixed one. */
+/** The `api_error` for an API error's code and message, or undefined when the message isn't a string; a message holding a secret or showing nothing gets a fixed one, and a blank code is left out. */
 export function apiErrorFrom(code: unknown, message: unknown, secrets: readonly string[]): CliError | undefined {
   if (typeof message !== "string") return undefined;
-  return new CliError(ExitCode.Unexpected, holdsSecret(message, secrets) ? HIDDEN_API_ERROR : message, {
+  const hidden = holdsSecret(message, secrets) || stripUnsafe(message).trim() === "";
+  return new CliError(ExitCode.Unexpected, hidden ? HIDDEN_API_ERROR : message, {
     code: "api_error",
-    ...(typeof code === "string" && { apiCode: code }),
+    ...(typeof code === "string" && stripUnsafe(code).trim() !== "" && { apiCode: code }),
   });
 }
 
