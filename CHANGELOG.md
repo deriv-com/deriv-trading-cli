@@ -7,14 +7,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Fixed
-
-- `deriv market times --date` refuses a date that doesn't exist, such as
-  `2026-02-30`, with exit `2` and sends nothing.
-- An API error with an empty or blank message now reads "The Deriv API returned
-  an error.", and a blank error code is left out.
-
-## [0.1.0] - 2026-12-07
+## [0.1.0] - 2026-12-08
 
 ### Added
 
@@ -43,5 +36,5 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Output as a table, JSON or one JSON object per line (`--output`), and stable
   exit codes.
 
-[Unreleased]: https://github.com/deriv-com/deriv-trading-cli/compare/production_V20261207_0...HEAD
-[0.1.0]: https://github.com/deriv-com/deriv-trading-cli/releases/tag/production_V20261207_0
+[Unreleased]: https://github.com/deriv-com/deriv-trading-cli/compare/production_V20261208_0...HEAD
+[0.1.0]: https://github.com/deriv-com/deriv-trading-cli/releases/tag/production_V20261208_0
