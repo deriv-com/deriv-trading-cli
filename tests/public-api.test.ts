@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { API_HOST } from "../src/build-env.js";
 import {
+  apiErrorFrom,
   connect,
   decodeJsonEscapes,
   decodePercent,
   defaultApiContext,
   holdsSecret,
+  HIDDEN_API_ERROR,
   holdsSessionUrl,
   NotSentError,
   PUBLIC_WS_PATH,
@@ -83,6 +85,70 @@ describe("API errors", () => {
     const result = await cli(["market", "contracts", "R_999", "--output", "json"], server.url);
     expect(result.code).toBe(1);
     expect(result.stderr).toBe('{"error":{"code":"api_error","message":"Symbol R_999 invalid.","exitCode":1}}\n');
+  });
+
+  const FALLBACK = HIDDEN_API_ERROR;
+
+  function errorReply(error: Record<string, string>): StubHandler {
+    return (request, socket) => socket.send(withReqId(JSON.stringify({ error, msg_type: "trading_times" }), request));
+  }
+
+  test("[PAPI-003] an empty message falls back and keeps the code in every output", async () => {
+    const server = await serve(errorReply({ code: "InvalidDateFormat", message: "" }));
+    const table = await cli(["market", "times", "--output", "table"], server.url);
+    expect(table).toEqual({ code: 1, stdout: "", stderr: `Error: ${FALLBACK} (InvalidDateFormat)\n` });
+    for (const format of ["json", "ndjson"]) {
+      const result = await cli(["market", "times", "--output", format], server.url);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toBe(`{"error":{"code":"api_error","message":"${FALLBACK}","exitCode":1,"apiCode":"InvalidDateFormat"}}\n`);
+    }
+  });
+
+  test("[PAPI-003] an empty message with no code omits apiCode in table and json", async () => {
+    const server = await serve(errorReply({ message: "" }));
+    const table = await cli(["market", "times", "--output", "table"], server.url);
+    expect(table).toEqual({ code: 1, stdout: "", stderr: `Error: ${FALLBACK}\n` });
+    const json = await cli(["market", "times", "--output", "json"], server.url);
+    expect(json.code).toBe(1);
+    expect(json.stdout).toBe("");
+    expect(json.stderr).toBe(`{"error":{"code":"api_error","message":"${FALLBACK}","exitCode":1}}\n`);
+  });
+
+  test("[PAPI-003] a format-only message with a blank code falls back and omits apiCode in every output", async () => {
+    const server = await serve(errorReply({ code: "   ", message: "\u200B" }));
+    const table = await cli(["market", "times", "--output", "table"], server.url);
+    expect(table).toEqual({ code: 1, stdout: "", stderr: `Error: ${FALLBACK}\n` });
+    for (const format of ["json", "ndjson"]) {
+      const result = await cli(["market", "times", "--output", format], server.url);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toBe(`{"error":{"code":"api_error","message":"${FALLBACK}","exitCode":1}}\n`);
+    }
+  });
+
+  describe("apiErrorFrom", () => {
+    test.each(["", "   ", "\u200B"])("[PAPI-003] gives an empty or blank message %j the fixed message", (message) => {
+      const error = apiErrorFrom("InvalidDateFormat", message, []);
+      expect(error?.message).toBe(FALLBACK);
+      expect(error?.code).toBe("api_error");
+      expect(error?.exitCode).toBe(1);
+    });
+
+    test.each(["", "   ", "\u200B"])("[PAPI-003] keeps a non-blank code and leaves out a missing or blank one next to the message %j", (message) => {
+      expect(apiErrorFrom("InvalidDateFormat", message, [])?.apiCode).toBe("InvalidDateFormat");
+      for (const code of [undefined, "   ", "\u200B"]) expect(apiErrorFrom(code, message, [])?.apiCode, String(code)).toBeUndefined();
+    });
+
+    test("[PAPI-003] keeps a normal message unchanged", () => {
+      const error = apiErrorFrom("InvalidSymbol", "Symbol R_999 invalid.", []);
+      expect(error?.message).toBe("Symbol R_999 invalid.");
+      expect(error?.apiCode).toBe("InvalidSymbol");
+    });
+
+    test("[PAPI-003] returns undefined for a message that is not a string", () => {
+      for (const message of [undefined, null, 7, {}]) expect(apiErrorFrom("InvalidSymbol", message, [])).toBeUndefined();
+    });
   });
 });
 

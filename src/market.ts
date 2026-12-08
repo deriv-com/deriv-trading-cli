@@ -1,5 +1,6 @@
 import { InvalidArgumentError, Option, type Command } from "commander";
 import type { CommandDeps } from "./command-deps.js";
+import { utcCalendarDate } from "./dates.js";
 import { CliError } from "./errors.js";
 import { ExitCode } from "./exit-codes.js";
 import { streamWriter, writeData, type Row } from "./output.js";
@@ -83,7 +84,7 @@ function parseCount(value: string): number {
 }
 
 function parseDate(value: string): string {
-  if (!/^(today|\d{4}-\d{2}-\d{2})$/.test(value)) throw new InvalidArgumentError("Enter today or a date as yyyy-mm-dd.");
+  if (value !== "today" && utcCalendarDate(value) === undefined) throw new InvalidArgumentError("Enter today or a date as yyyy-mm-dd.");
   return value;
 }
 

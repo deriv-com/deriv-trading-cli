@@ -7,6 +7,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `deriv market times --date` refuses a date that doesn't exist, such as
+  `2026-02-30`, with exit `2` and sends nothing.
+- An API error with an empty or blank message now reads "The Deriv API returned
+  an error.", and a blank error code is left out.
+
 ## [0.1.0] - 2026-12-07
 
 ### Added
