@@ -567,6 +567,19 @@ test("[PUB-014] Releasing says the same pull request moves the changelog entries
   expect(releasing.indexOf("`npm version <version> --no-git-tag-version`")).toBeLessThan(releasing.indexOf("The same pull request moves"));
 });
 
+test("[RTAG-001] Releasing says the tag, the changelog links and the heading's date come from the release milestone's name", () => {
+  const releasing = section("Releasing").replace(/\s+/g, " ");
+  const sentence =
+    "Take the tag from the release milestone's name: the release bot names the tag after the milestone and never renames the milestone, so the links and the date in `## [<version>] - <date>` follow the milestone. If the release is published under a different tag, for example a new release after a pre-release or a failed publish, a follow-up pull request points the links and the date at that tag.";
+  const bump = "The same pull request moves the `## [Unreleased]` entries";
+  const preflight = "The job first runs `scripts/publish-preflight.mjs`";
+  expect(releasing).toContain(sentence);
+  expect(releasing).toContain(bump);
+  expect(releasing).toContain(preflight);
+  expect(releasing.indexOf(bump)).toBeLessThan(releasing.indexOf(sentence));
+  expect(releasing.indexOf(sentence)).toBeLessThan(releasing.indexOf(preflight));
+});
+
 test("[PUB-014] Releasing says what a local npm publish runs, what skips it and how to preview the package", () => {
   const releasing = section("Releasing").replace(/\s+/g, " ");
   expect(releasing).toContain(

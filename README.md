@@ -1732,6 +1732,12 @@ heading and updates the `[Unreleased]` compare link and the new version's link
 to the release tag. The first release is `0.1.0`. The tag names the release but
 doesn't set the version.
 
+Take the tag from the release milestone's name: the release bot names the tag
+after the milestone and never renames the milestone, so the links and the date
+in `## [<version>] - <date>` follow the milestone. If the release is published
+under a different tag, for example a new release after a pre-release or a failed
+publish, a follow-up pull request points the links and the date at that tag.
+
 The job first runs `scripts/publish-preflight.mjs`, which refuses to publish,
 with one message per item, while any of these is true:
 
