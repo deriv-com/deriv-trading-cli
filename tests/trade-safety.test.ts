@@ -650,14 +650,14 @@ describe("checkRunStakes", () => {
 });
 
 describe("turnOnMessage", () => {
-  test("[TSAF-001] the real_trading message names the account and the path and shows both options", () => {
+  test("[TSAF-001] [RHL-001] the real_trading message names the account and the path and shows both options", () => {
     const off = settings({});
     expect(turnOnMessage("real_trading", off, "ROT90000002")).toBe(
       [
         "Real-money trading is turned off for ROT90000002, so nothing was traded.",
         `To turn it on, edit ${off.path} and set either:`,
         "",
-        '  "real_trading": ["ROT90000002"]    (this account only)',
+        '  "real_trading": ["ROT90000002"]    (listed accounts only)',
         '  "real_trading": true               (all your real accounts)',
         "",
         `You only need to do this once. For details, see ${README_LINK}`,
@@ -665,21 +665,27 @@ describe("turnOnMessage", () => {
     );
   });
 
-  test("[TSAF-001] the allow_real_with_yes message names the account and the path and shows both options", () => {
+  test("[TSAF-001] [RHL-002] the allow_real_with_yes message names the account and the path and shows both options", () => {
     const on = settings({ real_trading: true });
     const message = turnOnMessage("allow_real_with_yes", on, "ROT90000002");
     expect(message).toMatch(/^--yes doesn't work on ROT90000002, so nothing was traded\.\nRun the command in a terminal to confirm it, or edit /);
     expect(message).toContain(on.path);
-    expect(message).toContain('  "allow_real_with_yes": ["ROT90000002"]    (this account only)');
+    expect(message).toContain('  "allow_real_with_yes": ["ROT90000002"]    (listed accounts only)');
     expect(message).toContain('  "allow_real_with_yes": true               (all your real accounts)');
     expect(message).toContain("You only need to do this once.");
   });
 
-  test("[TSAF-001] with an existing list, the list option adds this account to it", () => {
-    const listed = settings({ real_trading: ["ROT90000007"], allow_real_with_yes: ["ROT90000007"] });
-    expect(turnOnMessage("real_trading", listed, "ROT90000002")).toContain('"real_trading": ["ROT90000007", "ROT90000002"]    (this account only)');
+  test("[TSAF-001] [RHL-001] with an existing list, the real_trading list option adds this account to it", () => {
+    const listed = settings({ real_trading: ["ROT90000007"] });
+    expect(turnOnMessage("real_trading", listed, "ROT90000002")).toContain(
+      '"real_trading": ["ROT90000007", "ROT90000002"]    (listed accounts only)',
+    );
+  });
+
+  test("[TSAF-001] [RHL-002] with an existing list, the allow_real_with_yes list option adds this account to it", () => {
+    const listed = settings({ allow_real_with_yes: ["ROT90000007"] });
     expect(turnOnMessage("allow_real_with_yes", listed, "ROT90000002")).toContain(
-      '"allow_real_with_yes": ["ROT90000007", "ROT90000002"]    (this account only)',
+      '"allow_real_with_yes": ["ROT90000007", "ROT90000002"]    (listed accounts only)',
     );
   });
 

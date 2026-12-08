@@ -707,7 +707,7 @@ Until you turn real-money trading on, a real-account trade stops with:
 Real-money trading is turned off for ROT90000002, so nothing was traded.
 To turn it on, edit /home/you/.config/deriv/config.json and set either:
 
-  "real_trading": ["ROT90000002"]    (this account only)
+  "real_trading": ["ROT90000002"]    (listed accounts only)
   "real_trading": true               (all your real accounts)
 
 You only need to do this once. For details, see https://github.com/deriv-com/deriv-trading-cli#real-money-trading
