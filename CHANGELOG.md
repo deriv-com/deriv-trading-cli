@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `deriv accounts create` now also writes "You already have a demo account, so
+  no new account was created." (or `real`) to stderr when the account already
+  exists. It still prints the account record.
+
 ## [0.1.0] - 2026-12-08
 
 ### Added

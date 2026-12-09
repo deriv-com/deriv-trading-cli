@@ -240,7 +240,8 @@ export function addAccountsCommand(program: Command, { io, format, context }: Co
         io.stderr.write("The Deriv API didn't return the new account's ID. Run `deriv accounts list` to see it.\n");
         return;
       }
-      const records = Array.isArray(data) ? toRows(data) : [toRow(data)];
+      const alreadyExisted = !Array.isArray(data);
+      const records = alreadyExisted ? [toRow(data)] : toRows(data);
       const [created] = records;
       afterDone(
         () => {
@@ -253,9 +254,10 @@ export function addAccountsCommand(program: Command, { io, format, context }: Co
           writeData(created, format, buffer.writer);
           checkWriter(io.stdout, buffer.text());
           if (typeof created.account_id === "string") realBanner({ id: created.account_id, type: options.type }, auth, io.stderr);
+          if (alreadyExisted) io.stderr.write(`You already have a ${options.type} account, so no new account was created.\n`);
           io.stdout.write(buffer.text());
         },
-        "The account was created, but the Deriv API's reply holds a secret, so the CLI won't print it. Run `deriv accounts list` to see it.\n",
+        `${alreadyExisted ? `You already have a ${options.type} account, but` : "The account was created, but"} the Deriv API's reply holds a secret, so the CLI won't print it. Run \`deriv accounts list\` to see it.\n`,
         io.stderr,
       );
     });
