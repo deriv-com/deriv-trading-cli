@@ -575,6 +575,11 @@ describe("a user with no Options accounts", () => {
 });
 
 describe("deriv accounts create", () => {
+  const createReply = (status: number, data: unknown) =>
+    servers({
+      route: (request, response) => request.method === "POST" && request.path === ACCOUNTS_PATH && (json(response, status, { data }), true),
+    });
+
   test("[ACCT-004] posts the type, currency and group and prints the new account", async () => {
     const started = await servers();
     const result = await run(["accounts", "create", "--type", "demo", "--output", "json"], started);
@@ -636,25 +641,57 @@ describe("deriv accounts create", () => {
     for (const value of ["demo", "USD", "row"]) expect(table.stdout).toContain(value);
   });
 
-  test("[ACCT-004] a 200 for an account that already exists prints that one record", async () => {
-    const existing = { account_id: "DOT90000001", account_type: "demo", status: "active", currency: "USD", group: "row" };
-    const started = await servers({
-      route: (request, response) => request.method === "POST" && request.path === ACCOUNTS_PATH && (json(response, 200, { data: existing }), true),
-    });
-    const result = await run(["accounts", "create", "--type", "demo", "--output", "json"], started, TERMINAL);
-    expect(result).toMatchObject({ code: 0, stderr: "" });
-    expect(JSON.parse(result.stdout)).toEqual(existing);
+  test("[ACCT-004] [ACEX-001] a 200 for an account that already exists prints that one record and notes it on stderr", async () => {
+    const existingDemo = { account_id: "DOT90000001", account_type: "demo", status: "active", currency: "USD", group: "row" };
+    const demoServer = await createReply(200, existingDemo);
+    const demoNote = "You already have a demo account, so no new account was created.\n";
+    const demoResult = await run(["accounts", "create", "--type", "demo", "--output", "json"], demoServer, TERMINAL);
+    expect(demoResult).toMatchObject({ code: 0, stderr: demoNote });
+    expect(JSON.parse(demoResult.stdout)).toEqual(existingDemo);
+
+    const demoTable = await run(["accounts", "create", "--type", "demo", "--output", "table"], demoServer, TERMINAL);
+    expect(demoTable).toMatchObject({ code: 0, stderr: demoNote });
+    expect(demoTable.stdout).toMatch(/^account_id +DOT90000001$/m);
+
+    const demoNdjson = await run(["accounts", "create", "--type", "demo", "--output", "ndjson"], demoServer, TERMINAL);
+    expect(demoNdjson).toMatchObject({ code: 0, stderr: demoNote });
+    expect(demoNdjson.stdout.trim().split("\n")).toHaveLength(1);
+    expect(JSON.parse(demoNdjson.stdout)).toEqual(existingDemo);
+
+    const existingReal = real("ROT90000002");
+    const realServer = await createReply(200, existingReal);
+    const realResult = await run(["accounts", "create", "--type", "real", "--output", "json"], realServer, TERMINAL);
+    expect(realResult.code).toBe(0);
+    expect(realResult.stderr).toBe("Using REAL account ROT90000002: real money.\nYou already have a real account, so no new account was created.\n");
+    expect(JSON.parse(realResult.stdout)).toEqual(existingReal);
+
+    const realNonTerminal = await run(["accounts", "create", "--type", "real", "--output", "json"], realServer);
+    expect(realNonTerminal.code).toBe(0);
+    expect(realNonTerminal.stderr).toBe("You already have a real account, so no new account was created.\n");
+    expect(JSON.parse(realNonTerminal.stdout)).toEqual(existingReal);
   });
 
-  test("[ACCT-004] a 201 list of one record prints that record in every output format", async () => {
+  test("[ACCT-004] [ACEX-002] a 201 list of one record prints that record in every output format with no existing-account note", async () => {
     const started = await servers();
+    const jsonResult = await run(["accounts", "create", "--type", "demo", "--output", "json"], started);
+    expect(jsonResult.code).toBe(0);
+    expect(jsonResult.stderr).toBe("");
+    expect(JSON.parse(jsonResult.stdout)).toMatchObject({ account_id: "DOT90000003" });
     const ndjson = await run(["accounts", "create", "--type", "demo", "--output", "ndjson"], started);
     expect(ndjson.code).toBe(0);
+    expect(ndjson.stderr).toBe("");
     expect(ndjson.stdout.trim().split("\n")).toHaveLength(1);
     expect(JSON.parse(ndjson.stdout)).toMatchObject({ account_id: "DOT90000003" });
     const table = await run(["accounts", "create", "--type", "demo", "--output", "table"], started);
     expect(table.code).toBe(0);
+    expect(table.stderr).toBe("");
     expect(table.stdout).toMatch(/^account_id +DOT90000003$/m);
+
+    const realServer = await createReply(201, [real("ROT90000005")]);
+    const realResult = await run(["accounts", "create", "--type", "real", "--output", "json"], realServer, TERMINAL);
+    expect(realResult.code).toBe(0);
+    expect(realResult.stderr).toBe("Using REAL account ROT90000005: real money.\n");
+    expect(JSON.parse(realResult.stdout)).toMatchObject({ account_id: "ROT90000005" });
   });
 
   test("[ACCT-004] a 201 list of no records or several prints the list with a hint, exits 0, and no banner", async () => {
@@ -1362,6 +1399,44 @@ describe("secrets in account replies", () => {
       expect(result.stdout, format).toBe("");
       expect(result.stderr, format).toBe(CREATED_NOTE);
       await closeAccountServers();
+    }
+  });
+
+  test("[CRED-006] [ACEX-001] accounts create exits 0 with the existing-account secret note when a 200 single-record reply holds a secret", async () => {
+    const EXISTING_DEMO_SECRET_NOTE =
+      "You already have a demo account, but the Deriv API's reply holds a secret, so the CLI won't print it. Run `deriv accounts list` to see it.\n";
+    const EXISTING_REAL_SECRET_NOTE =
+      "You already have a real account, but the Deriv API's reply holds a secret, so the CLI won't print it. Run `deriv accounts list` to see it.\n";
+    const cases = [
+      {
+        type: "demo",
+        record: { ...account("row"), account_id: STORED_TOKEN },
+        note: EXISTING_DEMO_SECRET_NOTE,
+        terminal: undefined,
+      },
+      {
+        type: "real",
+        record: { ...account("row"), account_id: "ROT90000005", account_type: "real", currency: STORED_TOKEN },
+        note: EXISTING_REAL_SECRET_NOTE,
+        terminal: TERMINAL,
+      },
+    ] as const;
+    for (const { type, record, note, terminal } of cases) {
+      for (const format of FORMATS) {
+        const started = await startAccountServers({
+          route: (request, response) => request.method === "POST" && (json(response, 200, JSON.stringify({ data: record })), true),
+        });
+        const result = await run(["accounts", "create", "--type", type, "--output", format], started, terminal);
+        const label = `${type} ${format}`;
+        expect(result.code, label).toBe(0);
+        expect(result.stdout, label).toBe("");
+        expect(result.stderr, label).toBe(note);
+        expect(result.stderr, label).not.toContain("Using REAL account");
+        expect(result.stderr, label).not.toContain(CREATED_NOTE);
+        expect(result.stderr, label).not.toContain(HOLDS_SECRET);
+        expect(result.stderr, label).not.toContain(STORED_TOKEN);
+        await closeAccountServers();
+      }
     }
   });
 

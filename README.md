@@ -353,17 +353,20 @@ value exits `2` before the CLI reads your token or contacts any server.
 `deriv accounts create` needs the `account_manage` scope. If your token
 doesn't have it, the command exits `4` and names the scope when the API gives
 it, or says the request was refused when it names none. It doesn't make the
-new account your default. It prints the account record: the Deriv API
-sends a new account as a list of one record and an account that already
-exists as one record. If `data` is a list with zero or multiple records, the
-command prints the list, writes "Run `deriv accounts list` to see your
-accounts." to stderr and exits `0`. For an empty list in table format, the
-command writes `No results.` to stderr before the hint and leaves stdout
-empty. If the Deriv API creates the account but its reply has no
-`data`, the command exits `0`, prints the type, currency and
-group you asked for, and writes "The Deriv API didn't return the new
-account's ID. Run `deriv accounts list` to see it." to stderr. It writes no
-REAL banner then, because the ID isn't known.
+new account your default. It prints the account record: the Deriv API sends a
+new account as a list of one record and an account that already exists as one
+record. When the API sends one record for an account that already exists, the
+command still prints the record and exits `0`, and writes
+`You already have a demo account, so no new account was created.` (or `real`
+for `--type real`) to stderr. If `data` is a list with zero or multiple
+records, the command prints the list, writes "Run `deriv accounts list` to see
+your accounts." to stderr and exits `0`. For an empty list in table format,
+the command writes `No results.` to stderr before the hint and leaves stdout
+empty. If the Deriv API creates the account but its reply has no `data`, the
+command exits `0`, prints the type, currency and group you asked for, and
+writes "The Deriv API didn't return the new account's ID.
+Run `deriv accounts list` to see it." to stderr. It writes no REAL banner
+then, because the ID isn't known.
 
 When you have no Options accounts yet, `deriv accounts list` exits `0`. In a
 terminal, it prints
