@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `deriv quote` and `deriv trade buy` now accept only `--basis stake`, because
+  the Deriv API no longer accepts `payout`; `--basis payout` is refused before
+  anything is sent.
+
 ### Fixed
 
 - `deriv accounts create` now also writes "You already have a demo account, so

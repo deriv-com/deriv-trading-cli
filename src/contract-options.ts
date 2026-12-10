@@ -24,7 +24,7 @@ export interface BuyContractOptions {
 /** The options a run's contract template is built from; `--amount` is optional and there is no `--basis`. */
 export type TemplateOptions = Omit<ContractOptions, "amount" | "basis"> & BuyContractOptions & { amount?: RawNumber };
 
-/** `required`: `--amount` is the stake or payout, with `--basis`; `initial-stake`: `--amount` is optional and there is no `--basis`. */
+/** `required`: `--amount` is the stake, with `--basis`; `initial-stake`: `--amount` is optional and there is no `--basis`. */
 export type AmountSetting = "required" | "initial-stake";
 
 const MULTIPLIERS = ["MULTUP", "MULTDOWN"];
@@ -43,7 +43,7 @@ export function addContractOptions(
     "Contract type, such as CALL or PUT. Run `deriv market contracts <symbol>` to list them.",
     (value: string) => value.toUpperCase(),
   );
-  if (amount === "required") command.requiredOption("--amount <amount>", "Stake or payout, such as 10 or 10.50.", parseDecimal);
+  if (amount === "required") command.requiredOption("--amount <amount>", "Stake, such as 10 or 10.50.", parseDecimal);
   else
     command.option(
       "--amount <amount>",
@@ -52,7 +52,7 @@ export function addContractOptions(
     );
   command.option("--duration <duration>", "Number and unit: t (ticks), s, m, h, or d, such as 5t.", parseDuration);
   if (amount === "required") {
-    command.addOption(new Option("--basis <basis>", "Whether --amount is the stake or the payout.").choices(["stake", "payout"]).default("stake"));
+    command.addOption(new Option("--basis <basis>", "Basis of --amount. Only stake is supported.").choices(["stake"]).default("stake"));
   }
   const multiplierHelp =
     amount === "initial-stake"

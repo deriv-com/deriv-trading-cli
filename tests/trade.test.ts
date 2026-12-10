@@ -447,6 +447,20 @@ describe("deriv trade buy option checks", () => {
       expect(result.stderr).not.toContain("works with Multipliers and Accumulators only");
     }
   });
+
+  test("[STK-003] --basis payout is refused before any request while --basis stake succeeds", async () => {
+    const started = await servers();
+    const refused = await trade([...BUY, "--basis", "payout", "--output", "json"], started);
+    expect(refused.code).toBe(2);
+    expect(error(refused.stderr).message).toContain("--basis");
+    expect(error(refused.stderr).message).toContain("Allowed choices are stake.");
+    expect(started.gateway.requests).toHaveLength(0);
+    expect(started.ws.requests).toHaveLength(0);
+
+    const accepted = await trade([...BUY, "--basis", "stake", "--output", "json"], started);
+    expect(accepted.code).toBe(0);
+    expect(JSON.parse(started.ws.requests[0] ?? "null")).toMatchObject({ basis: "stake" });
+  });
 });
 
 describe("deriv trade buy take profit and stop loss on any contract type", () => {
