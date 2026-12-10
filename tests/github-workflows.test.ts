@@ -592,10 +592,10 @@ const ciNodes = (): string[] => (load("ci.yml").jobs.verify as { strategy: { mat
 const lowerBound = (range: string): string | null => /^(?:\^|>=)(\d+\.\d+\.\d+)$/.exec(range.trim())?.[1] ?? null;
 
 test("engines lower bounds are read from every range", () => {
-  expect(lowerBound("^22.23.5")).toBe("22.23.5");
-  expect(lowerBound(">=24.22.3")).toBe("24.22.3");
+  expect(lowerBound("^22.24.0")).toBe("22.24.0");
+  expect(lowerBound(">=24.24.0")).toBe("24.24.0");
   expect(lowerBound("22")).toBeNull();
-  expect(lowerBound("~22.23.5")).toBeNull();
+  expect(lowerBound("~22.24.0")).toBeNull();
 });
 
 test("CI tests the lowest Node of each range package.json supports", () => {
