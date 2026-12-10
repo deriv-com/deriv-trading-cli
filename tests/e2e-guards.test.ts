@@ -4,32 +4,41 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { ExitCode } from "../src/exit-codes.js";
 import { CLI_TIMEOUT_MS, REPO_ROOT, withConfigHome } from "./e2e/support/cli.js";
 import { testTitles } from "./e2e/support/scenarios.js";
 import { signedInFiles } from "./support/e2e-files.js";
 import { flat } from "./support/source.js";
 import { E2ECheckError, parseJsonRecords } from "./e2e/support/check.js";
 import {
+  ACCOUNT_LIST_RETRY_MS,
   acceptConsent,
   CONSENT_BUTTON,
   CONSENT_RETRY_MS,
   checkCredentialsFile,
   checkClosed,
   checkSignIn,
+  CliExitError,
   closeLeftovers,
+  CONTRACT_CLOSE_MS,
   isCallbackPage,
   leftoversBudget,
+  leftoversOn,
   makeTeardown,
   PAGE_STATE_TIMEOUT_MS,
   PASSKEY_OFFER_HEADING,
+  RATE_LIMIT_BACKOFF_MS,
   requireTokenInFolder,
   runStep,
   SELLABLE_WAIT_MS,
+  SETTLE_MS,
   stepOnPage,
   SUBMIT_BUTTON,
   trySignIn,
   writeFakeXdgOpen,
   type ConsentPage,
+  type ContractState,
+  type Leftovers,
 } from "./e2e/signed-in/preconditions.js";
 
 describe("E2E signed-in browser sign-in", () => {
@@ -829,19 +838,21 @@ describe("E2E signed-in token handling", () => {
 });
 
 describe("E2E signed-in cleanup", () => {
-  const BUDGET = { budgetMs: 120_000 };
+  const BUDGET = { budgetMs: 375_000, wait: async () => undefined };
 
   /** The cleanup's commands for `open`, closing each ID through `close`, which resolves whether it closed it. */
-  const contracts = (open: Set<string>, close: (id: string) => Promise<boolean>) => ({
+  const contracts = (open: Set<string>, close: (id: string) => Promise<boolean>): Leftovers => ({
     runningRuns: async (): Promise<string[]> => [],
     stopRun: async (): Promise<unknown> => "stopped",
     runStatus: async (): Promise<unknown> => "stopped",
     list: async () => [...open],
-    cancellable: async () => false,
-    cancel: async () => undefined,
+    contractState: async (): Promise<ContractState> => "not-cancellable",
+    cancel: async () => false,
     waitUntilSellable: async () => undefined,
     sell: async (id: string) => {
-      if (await close(id)) open.delete(id);
+      const closed = await close(id);
+      if (closed) open.delete(id);
+      return closed;
     },
   });
 
@@ -868,7 +879,7 @@ describe("E2E signed-in cleanup", () => {
       }),
       BUDGET,
     );
-    expect(tried).toEqual(ids);
+    expect(tried).toEqual(["250331908401", "250331908402", "250331908403", "250331908404", "250331908401", "250331908403"]);
     const message = closedMessage(failed);
     expect(message).toBe("deriv trade: the cleanup stops every run and closes every contract (2 not closed)");
     for (const id of ids) expect(message).not.toContain(id);
@@ -937,9 +948,15 @@ describe("E2E signed-in cleanup", () => {
     const preconditions = readFileSync(join(REPO_ROOT, "tests/e2e/signed-in/preconditions.ts"), "utf8");
     const leftovers = preconditions.slice(preconditions.indexOf("export async function closeLeftovers"));
     expect(leftovers.indexOf("leftovers.runningRuns()")).toBeLessThan(leftovers.indexOf("leftovers.list()"));
-    expect(leftovers).toMatch(
-      /if \(await leftovers\.cancellable\(id\)\) await leftovers\.cancel\(id\);\s*else \{\s*await leftovers\.waitUntilSellable\(id\);\s*await leftovers\.sell\(id\);/,
+    expect(leftovers).toContain("closeContract(leftovers, id, remaining, wait)");
+    const closer = preconditions.slice(
+      preconditions.indexOf("export async function closeContract"),
+      preconditions.indexOf("export async function closeLeftovers"),
     );
+    expect(closer).toContain("leftovers.contractState(id)");
+    expect(closer).toContain("leftovers.cancel(id)");
+    expect(closer).toContain("leftovers.waitUntilSellable(id)");
+    expect(closer).toContain("leftovers.sell(id)");
   });
 
   it("[E2E-012] The cleanup closes every contract: a failed run listing still stops the tracked run", async () => {
@@ -979,7 +996,7 @@ describe("E2E signed-in cleanup", () => {
     expect(closedMessage(await closeLeftovers(failingRead, BUDGET))).toBe(
       "deriv trade: the cleanup stops every run and closes every contract (1 not closed)",
     );
-    const emptyThenFailing = vi.fn<() => Promise<string[]>>().mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("planted"));
+    const emptyThenFailing = vi.fn<() => Promise<string[]>>().mockResolvedValueOnce([]).mockRejectedValue(new Error("planted"));
     expect(await closeLeftovers({ ...contracts(new Set(), async () => true), list: emptyThenFailing }, BUDGET)).toBe(1);
     // A contract that opened since the first listing, never tried, is still open in the final read.
     const late = new Set(["250331908401"]);
@@ -988,6 +1005,7 @@ describe("E2E signed-in cleanup", () => {
       sell: async (id: string) => {
         late.delete(id);
         late.add("250331908409");
+        return true;
       },
     };
     expect(closedMessage(await closeLeftovers(appearing, BUDGET))).toBe(
@@ -995,18 +1013,26 @@ describe("E2E signed-in cleanup", () => {
     );
     // The tracked contracts are tried when the first listing fails, but the final read decides.
     const tried: string[] = [];
+    let listCalls = 0;
     const tracked = {
       ...contracts(new Set(), async () => true),
       fallback: () => ["250331908401"],
-      list: vi.fn<() => Promise<string[]>>().mockRejectedValueOnce(new Error("planted")).mockResolvedValueOnce(["250331908402"]),
+      list: vi.fn<() => Promise<string[]>>(async () => {
+        listCalls += 1;
+        if (listCalls <= 5) throw new CliExitError(ExitCode.Unexpected);
+        return ["250331908402"];
+      }),
       sell: async (id: string) => {
         tried.push(id);
+        return true;
       },
     };
     expect(await closeLeftovers(tracked, BUDGET)).toBe(1);
     expect(tried).toEqual(["250331908401"]);
     const preconditions = readFileSync(join(REPO_ROOT, "tests/e2e/signed-in/preconditions.ts"), "utf8");
-    expect(preconditions).toContain("list: async () => (await openContracts(configHome, extraArgs)).map((record) => String(record.contract_id)),");
+    expect(preconditions).toContain(
+      '(await listRecords(configHome, ["portfolio", "--output", "json"], extraArgs, ["contract_id"])).map(rowContractId)',
+    );
     expect(preconditions).not.toContain("ids.catch(fallback)");
   });
 
@@ -1021,6 +1047,633 @@ describe("E2E signed-in cleanup", () => {
     expect(parseJsonRecords("deriv portfolio", stdout)[0]?.contract_id).not.toBe(id);
     const preconditions = readFileSync(join(REPO_ROOT, "tests/e2e/signed-in/preconditions.ts"), "utf8");
     expect(preconditions).toContain('listed(configHome, ["portfolio", "--output", "json"], extraArgs, ["contract_id"])');
+  });
+
+  it("[E2E-034] The cleanup closes a contract whose contractState read fails once then succeeds", async () => {
+    const open = new Set(["250331908401"]);
+    const calls: string[] = [];
+    const waits: number[] = [];
+    const contractState = vi
+      .fn<() => Promise<ContractState | undefined>>()
+      .mockRejectedValueOnce(new CliExitError(ExitCode.Unexpected))
+      .mockResolvedValueOnce("cancellable");
+    const leftovers: Leftovers = {
+      ...contracts(open, async () => true),
+      contractState,
+      cancel: async (id) => {
+        calls.push(`cancel ${id}`);
+        open.delete(id);
+        return true;
+      },
+      waitUntilSellable: async (id) => {
+        calls.push(`wait ${id}`);
+      },
+      sell: async (id) => {
+        calls.push(`sell ${id}`);
+        return true;
+      },
+    };
+    await expect(closeLeftovers(leftovers, { budgetMs: 375_000, wait: async (ms) => void waits.push(ms) })).resolves.toBe(0);
+    expect(contractState).toHaveBeenCalledTimes(2);
+    expect(calls).toEqual(["cancel 250331908401"]);
+    expect(waits).toEqual([ACCOUNT_LIST_RETRY_MS, SETTLE_MS]);
+  });
+
+  it("[E2E-034] The cleanup tries cancel first when contractState keeps failing", async () => {
+    const open = new Set(["250331908401"]);
+    const calls: string[] = [];
+    const waits: number[] = [];
+    const contractState = vi.fn<() => Promise<ContractState | undefined>>().mockRejectedValue(new CliExitError(ExitCode.Unexpected));
+    const leftovers: Leftovers = {
+      ...contracts(open, async () => true),
+      contractState,
+      cancel: async (id) => {
+        calls.push(`cancel ${id}`);
+        open.delete(id);
+        return true;
+      },
+      waitUntilSellable: async (id) => {
+        calls.push(`wait ${id}`);
+      },
+      sell: async (id) => {
+        calls.push(`sell ${id}`);
+        return true;
+      },
+    };
+    await expect(closeLeftovers(leftovers, { budgetMs: 375_000, wait: async (ms) => void waits.push(ms) })).resolves.toBe(0);
+    expect(contractState).toHaveBeenCalledTimes(2);
+    expect(calls).toEqual(["cancel 250331908401"]);
+    expect(waits).toEqual([ACCOUNT_LIST_RETRY_MS, SETTLE_MS]);
+
+    // Non-exit-1 or unparseable contractState failures are not retried and still try cancel first.
+    for (const stub of [
+      vi.fn<() => Promise<ContractState | undefined>>().mockRejectedValue(new CliExitError(ExitCode.Unauthorized)),
+      vi.fn<() => Promise<ContractState | undefined>>().mockResolvedValue(undefined),
+    ]) {
+      const noRetryOpen = new Set(["250331908401"]);
+      const noRetryCalls: string[] = [];
+      const noRetryWaits: number[] = [];
+      await expect(
+        closeLeftovers(
+          {
+            ...contracts(noRetryOpen, async () => true),
+            contractState: stub,
+            cancel: async (id) => {
+              noRetryCalls.push(`cancel ${id}`);
+              noRetryOpen.delete(id);
+              return true;
+            },
+          },
+          { budgetMs: 375_000, wait: async (ms) => void noRetryWaits.push(ms) },
+        ),
+      ).resolves.toBe(0);
+      expect(stub).toHaveBeenCalledTimes(1);
+      expect(noRetryCalls).toEqual(["cancel 250331908401"]);
+      expect(noRetryWaits).toEqual([SETTLE_MS]);
+    }
+  });
+
+  it("[E2E-034] The cleanup stops without cancel or sell when contractState is closed", async () => {
+    const calls: string[] = [];
+    let listCalls = 0;
+    const closedFirst: Leftovers = {
+      ...contracts(new Set(), async () => false),
+      list: async () => {
+        listCalls += 1;
+        return listCalls === 1 ? ["250331908401"] : [];
+      },
+      contractState: async () => "closed",
+      cancel: async (id) => {
+        calls.push(`cancel ${id}`);
+        return false;
+      },
+      waitUntilSellable: async (id) => {
+        calls.push(`wait ${id}`);
+      },
+      sell: async (id) => {
+        calls.push(`sell ${id}`);
+        return false;
+      },
+    };
+    await expect(closeLeftovers(closedFirst, BUDGET)).resolves.toBe(0);
+    expect(calls).toEqual([]);
+
+    // First pass fails, second read gives "closed" -> no second cancel, wait or sell.
+    const secondCalls: string[] = [];
+    let pass = 0;
+    let secondLists = 0;
+    const closedOnSecond: Leftovers = {
+      ...contracts(new Set(), async () => false),
+      list: async () => {
+        secondLists += 1;
+        return secondLists === 1 ? ["250331908402"] : [];
+      },
+      contractState: async () => {
+        pass += 1;
+        secondCalls.push(`state ${pass}`);
+        return pass === 1 ? "not-cancellable" : "closed";
+      },
+      waitUntilSellable: async () => {
+        secondCalls.push(`wait ${pass}`);
+      },
+      sell: async () => {
+        secondCalls.push(`sell ${pass}`);
+        return false;
+      },
+      cancel: async () => {
+        secondCalls.push(`cancel ${pass}`);
+        return false;
+      },
+    };
+    await expect(closeLeftovers(closedOnSecond, BUDGET)).resolves.toBe(0);
+    expect(secondCalls).toEqual(["state 1", "wait 1", "sell 1", "cancel 1", "state 2"]);
+  });
+
+  it("[E2E-034] The cleanup falls back to the other close action when one fails", async () => {
+    // contractState is "cancellable", cancel fails -> waitUntilSellable then sell.
+    const openSell = new Set(["250331908401"]);
+    const sellCalls: string[] = [];
+    const sellFallback: Leftovers = {
+      ...contracts(openSell, async () => true),
+      contractState: async () => "cancellable",
+      cancel: async (id) => {
+        sellCalls.push(`cancel ${id}`);
+        return false;
+      },
+      waitUntilSellable: async (id) => {
+        sellCalls.push(`wait ${id}`);
+      },
+      sell: async (id) => {
+        sellCalls.push(`sell ${id}`);
+        openSell.delete(id);
+        return true;
+      },
+    };
+    await expect(closeLeftovers(sellFallback, BUDGET)).resolves.toBe(0);
+    expect(sellCalls).toEqual(["cancel 250331908401", "wait 250331908401", "sell 250331908401"]);
+
+    // contractState is "not-cancellable", sell fails -> tries cancel.
+    const openCancel = new Set(["250331908402"]);
+    const cancelCalls: string[] = [];
+    const cancelFallback: Leftovers = {
+      ...contracts(openCancel, async () => false),
+      contractState: async () => "not-cancellable",
+      waitUntilSellable: async (id) => {
+        cancelCalls.push(`wait ${id}`);
+      },
+      sell: async (id) => {
+        cancelCalls.push(`sell ${id}`);
+        return false;
+      },
+      cancel: async (id) => {
+        cancelCalls.push(`cancel ${id}`);
+        openCancel.delete(id);
+        return true;
+      },
+    };
+    await expect(closeLeftovers(cancelFallback, BUDGET)).resolves.toBe(0);
+    expect(cancelCalls).toEqual(["wait 250331908402", "sell 250331908402", "cancel 250331908402"]);
+  });
+
+  it("[E2E-034] The cleanup retries a contract once after RATE_LIMIT_BACKOFF_MS[0] while within budget", async () => {
+    const open = new Set(["250331908401"]);
+    const calls: string[] = [];
+    const waits: number[] = [];
+    let pass = 0;
+    const retried: Leftovers = {
+      ...contracts(open, async () => false),
+      contractState: async () => {
+        pass += 1;
+        calls.push(`state ${pass}`);
+        return "cancellable";
+      },
+      cancel: async () => {
+        calls.push(`cancel ${pass}`);
+        if (pass === 2) {
+          open.delete("250331908401");
+          return true;
+        }
+        return false;
+      },
+      waitUntilSellable: async () => {
+        calls.push(`wait ${pass}`);
+      },
+      sell: async () => {
+        calls.push(`sell ${pass}`);
+        return false;
+      },
+    };
+    await expect(closeLeftovers(retried, { budgetMs: 375_000, wait: async (ms) => void waits.push(ms) })).resolves.toBe(0);
+    expect(calls).toEqual(["state 1", "cancel 1", "wait 1", "sell 1", "state 2", "cancel 2"]);
+    expect(waits).toEqual([RATE_LIMIT_BACKOFF_MS[0], SETTLE_MS]);
+
+    // No second pass once the budget is spent.
+    vi.useFakeTimers();
+    try {
+      const spentWaits: number[] = [];
+      let reads = 0;
+      const spentOpen = new Set(["250331908401"]);
+      const spentLeftovers: Leftovers = {
+        ...contracts(spentOpen, async () => false),
+        contractState: async () => {
+          reads += 1;
+          return "cancellable";
+        },
+        cancel: async () => {
+          vi.advanceTimersByTime(120_000);
+          return false;
+        },
+        sell: async () => false,
+      };
+      await expect(closeLeftovers(spentLeftovers, { budgetMs: 120_000, wait: async (ms) => void spentWaits.push(ms) })).resolves.toBe(1);
+      expect(reads).toBe(1);
+      expect(spentWaits).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("[E2E-034] The cleanup waits SETTLE_MS before the final listing only when something closed and budget remains", async () => {
+    expect(SETTLE_MS).toBe(3_000);
+
+    // Closed something within budget -> waits SETTLE_MS before final list.
+    const events: string[] = [];
+    const open = new Set(["250331908401"]);
+    const closed: Leftovers = {
+      ...contracts(open, async () => true),
+      list: async () => {
+        events.push("list");
+        return [...open];
+      },
+      sell: async (id) => {
+        events.push(`sell ${id}`);
+        open.delete(id);
+        return true;
+      },
+    };
+    await expect(closeLeftovers(closed, { budgetMs: 120_000, wait: async (ms) => void events.push(`wait ${ms}`) })).resolves.toBe(0);
+    expect(events).toEqual(["list", "sell 250331908401", `wait ${SETTLE_MS}`, "list"]);
+
+    // Nothing closed (only contract already read "closed") -> no SETTLE_MS wait and no pass 2 retry.
+    const closedOnlyWaits: number[] = [];
+    let closedOnlyLists = 0;
+    const closedOnlyState = vi.fn<() => Promise<ContractState | undefined>>().mockResolvedValue("closed");
+    await expect(
+      closeLeftovers(
+        {
+          ...contracts(new Set(), async () => false),
+          list: async () => {
+            closedOnlyLists += 1;
+            return closedOnlyLists === 1 ? ["250331908401"] : [];
+          },
+          contractState: closedOnlyState,
+        },
+        { budgetMs: 375_000, wait: async (ms) => void closedOnlyWaits.push(ms) },
+      ),
+    ).resolves.toBe(0);
+    expect(closedOnlyState).toHaveBeenCalledTimes(1);
+    expect(closedOnlyWaits).not.toContain(SETTLE_MS);
+    expect(closedOnlyWaits).toEqual([]);
+
+    // Nothing closed (empty list) -> no SETTLE_MS wait.
+    const emptyWaits: number[] = [];
+    await expect(
+      closeLeftovers(
+        contracts(new Set(), async () => true),
+        { budgetMs: 120_000, wait: async (ms) => void emptyWaits.push(ms) },
+      ),
+    ).resolves.toBe(0);
+    expect(emptyWaits).toEqual([]);
+
+    // Nothing closed (all failed) -> no SETTLE_MS wait.
+    const failedWaits: number[] = [];
+    await expect(
+      closeLeftovers(
+        contracts(new Set(["250331908401"]), async () => false),
+        { budgetMs: 375_000, wait: async (ms) => void failedWaits.push(ms) },
+      ),
+    ).resolves.toBe(1);
+    expect(failedWaits).toEqual([RATE_LIMIT_BACKOFF_MS[0]]);
+
+    // Closed something, but budget spent -> no SETTLE_MS wait.
+    vi.useFakeTimers();
+    try {
+      const spentWaits: number[] = [];
+      const spentOpen = new Set(["250331908401"]);
+      const spentClosed: Leftovers = {
+        ...contracts(spentOpen, async () => true),
+        sell: async (id) => {
+          spentOpen.delete(id);
+          vi.advanceTimersByTime(120_000);
+          return true;
+        },
+      };
+      await expect(closeLeftovers(spentClosed, { budgetMs: 120_000, wait: async (ms) => void spentWaits.push(ms) })).resolves.toBe(0);
+      expect(spentWaits).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("[E2E-033] Cleanup listing retries stop when the next wait and attempt exceed the time left", async () => {
+    vi.useFakeTimers();
+    try {
+      // Runs listing fails with less than ACCOUNT_LIST_RETRY_MS + CLI_TIMEOUT_MS left -> no wait, resolves null.
+      const runsWaits: number[] = [];
+      const failingRuns = vi.fn<() => Promise<string[]>>().mockRejectedValue(new CliExitError(ExitCode.Unexpected));
+      await expect(
+        closeLeftovers(
+          { ...contracts(new Set(), async () => true), runningRuns: failingRuns },
+          { budgetMs: ACCOUNT_LIST_RETRY_MS + CLI_TIMEOUT_MS - 1, wait: async (ms) => void runsWaits.push(ms) },
+        ),
+      ).resolves.toBeNull();
+      expect(failingRuns).toHaveBeenCalledTimes(1);
+      expect(runsWaits).toEqual([]);
+
+      // First contract listing fails with less than ACCOUNT_LIST_RETRY_MS + CLI_TIMEOUT_MS left -> no wait, uses fallback.
+      const listWaits: number[] = [];
+      const tried: string[] = [];
+      let listCalls = 0;
+      const fallbackLeftovers: Leftovers = {
+        ...contracts(new Set(), async () => true),
+        fallback: () => ["250331908401"],
+        list: async () => {
+          listCalls += 1;
+          if (listCalls === 1) throw new CliExitError(ExitCode.Unexpected);
+          return [];
+        },
+        sell: async (id) => {
+          tried.push(id);
+          return true;
+        },
+      };
+      await expect(
+        closeLeftovers(fallbackLeftovers, {
+          budgetMs: ACCOUNT_LIST_RETRY_MS + CLI_TIMEOUT_MS - 1,
+          wait: async (ms) => void listWaits.push(ms),
+        }),
+      ).resolves.toBe(0);
+      expect(tried).toEqual(["250331908401"]);
+      expect(listCalls).toBe(2);
+      expect(listWaits).toEqual([SETTLE_MS]);
+
+      // Enough time for the 5 s and 15 s waits (and their attempts) but not the 30 s wait -> waits [5_000, 15_000] only.
+      const partialWaits: number[] = [];
+      const partialRuns = vi.fn<() => Promise<string[]>>().mockRejectedValue(new CliExitError(ExitCode.Unexpected));
+      await expect(
+        closeLeftovers(
+          { ...contracts(new Set(), async () => true), runningRuns: partialRuns },
+          {
+            budgetMs: 15_000 + CLI_TIMEOUT_MS + 10_000,
+            wait: async (ms) => {
+              partialWaits.push(ms);
+              vi.advanceTimersByTime(ms);
+            },
+          },
+        ),
+      ).resolves.toBeNull();
+      expect(partialRuns).toHaveBeenCalledTimes(3);
+      expect(partialWaits).toEqual([ACCOUNT_LIST_RETRY_MS, 15_000]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("[E2E-034] Cleanup skips the second close pass and SETTLE_MS when they do not fit in the time left", async () => {
+    expect(CONTRACT_CLOSE_MS).toBe(3 * CLI_TIMEOUT_MS + SELLABLE_WAIT_MS);
+    vi.useFakeTimers();
+    try {
+      const retryWait = RATE_LIMIT_BACKOFF_MS[0] ?? 0;
+
+      // Below RATE_LIMIT_BACKOFF_MS[0] + CONTRACT_CLOSE_MS -> second pass is skipped.
+      const skippedWaits: number[] = [];
+      let skippedReads = 0;
+      const skippedLeftovers: Leftovers = {
+        ...contracts(new Set(["250331908401"]), async () => false),
+        contractState: async () => {
+          skippedReads += 1;
+          return "cancellable";
+        },
+        cancel: async () => false,
+        sell: async () => false,
+      };
+      await expect(
+        closeLeftovers(skippedLeftovers, {
+          budgetMs: retryWait + CONTRACT_CLOSE_MS - 1,
+          wait: async (ms) => void skippedWaits.push(ms),
+        }),
+      ).resolves.toBe(1);
+      expect(skippedReads).toBe(1);
+      expect(skippedWaits).toEqual([]);
+
+      // Exactly RATE_LIMIT_BACKOFF_MS[0] + CONTRACT_CLOSE_MS -> second pass runs.
+      const runWaits: number[] = [];
+      let runReads = 0;
+      const open = new Set(["250331908401"]);
+      const enoughLeftovers: Leftovers = {
+        ...contracts(open, async () => false),
+        contractState: async () => {
+          runReads += 1;
+          return "cancellable";
+        },
+        cancel: async (id) => {
+          if (runReads === 2) {
+            open.delete(id);
+            return true;
+          }
+          return false;
+        },
+        sell: async () => false,
+      };
+      await expect(
+        closeLeftovers(enoughLeftovers, {
+          budgetMs: retryWait + CONTRACT_CLOSE_MS,
+          wait: async (ms) => void runWaits.push(ms),
+        }),
+      ).resolves.toBe(0);
+      expect(runReads).toBe(2);
+      expect(runWaits).toEqual([retryWait, SETTLE_MS]);
+
+      // Below SETTLE_MS + CLI_TIMEOUT_MS after closing -> SETTLE_MS wait is skipped.
+      const settleWaits: number[] = [];
+      const settleOpen = new Set(["250331908401"]);
+      const tightSettle: Leftovers = {
+        ...contracts(settleOpen, async () => true),
+        sell: async (id) => {
+          settleOpen.delete(id);
+          return true;
+        },
+      };
+      await expect(
+        closeLeftovers(tightSettle, {
+          budgetMs: SETTLE_MS + CLI_TIMEOUT_MS - 1,
+          wait: async (ms) => void settleWaits.push(ms),
+        }),
+      ).resolves.toBe(0);
+      expect(settleWaits).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("[E2E-034] leftoversOn reports exit-0 closes and maps contractState and exit-code messages", async () => {
+    // cancel / sell resolve true only for exit 0, and false on non-zero, null or rejection.
+    const close = vi
+      .fn<(action: "sell" | "cancel", id: string) => Promise<{ code: number | null }>>()
+      .mockResolvedValueOnce({ code: 0 })
+      .mockResolvedValueOnce({ code: 1 })
+      .mockResolvedValueOnce({ code: null })
+      .mockRejectedValueOnce(new Error("planted"));
+    const built = leftoversOn("/tmp/planted", [], { statuses: ["running"], close });
+    await expect(built.cancel("1")).resolves.toBe(true);
+    await expect(built.sell("2")).resolves.toBe(false);
+    await expect(built.cancel("3")).resolves.toBe(false);
+    await expect(built.sell("4")).resolves.toBe(false);
+
+    // contractState maps closed/cancellable/not-cancellable/undefined and rejects with CliExitError naming the exit code.
+    const runCli = vi
+      .fn()
+      .mockResolvedValueOnce({ code: 0, stdout: '{"is_sold":1,"is_valid_to_cancel":1}\n', stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: '{"status":"won"}\n', stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: '{"status":"open","is_valid_to_cancel":1}\n', stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: '{"status":"open","is_valid_to_cancel":0}\n', stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: "{}\n", stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: "not json", stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: "[1,2]\n", stderr: "" })
+      .mockResolvedValueOnce({ code: 1, stdout: "", stderr: "" })
+      .mockResolvedValueOnce({ code: 3, stdout: "", stderr: "" })
+      .mockResolvedValueOnce({ code: 3, stdout: "", stderr: "" });
+    vi.resetModules();
+    vi.doMock("./e2e/support/cli.js", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./e2e/support/cli.js")>()),
+      runCli,
+    }));
+    try {
+      const { leftoversOn: mockedLeftoversOn, CliExitError: MockedCliExitError } = await import("./e2e/signed-in/preconditions.js");
+      const mocked = mockedLeftoversOn("/tmp/planted", ["--account", "ROT90000002"], {
+        statuses: ["running"],
+        close: async () => ({ code: 0 }),
+      });
+      await expect(mocked.contractState("250331908401")).resolves.toBe("closed");
+      await expect(mocked.contractState("250331908402")).resolves.toBe("closed");
+      await expect(mocked.contractState("250331908403")).resolves.toBe("cancellable");
+      await expect(mocked.contractState("250331908404")).resolves.toBe("not-cancellable");
+      await expect(mocked.contractState("250331908405")).resolves.toBe("not-cancellable");
+      await expect(mocked.contractState("250331908406")).resolves.toBeUndefined();
+      await expect(mocked.contractState("250331908407")).resolves.toBeUndefined();
+      await expect(mocked.contractState("250331908408")).rejects.toMatchObject({
+        code: 1,
+        message: "deriv api ws: exits 0 (got 1)",
+      });
+      await expect(mocked.contractState("250331908409")).rejects.toBeInstanceOf(MockedCliExitError);
+      await expect(mocked.list()).rejects.toMatchObject({
+        code: 3,
+        message: "deriv portfolio: exits 0 (got 3)",
+      });
+      expect(runCli).toHaveBeenCalledTimes(10);
+    } finally {
+      vi.doUnmock("./e2e/support/cli.js");
+      vi.resetModules();
+    }
+  });
+
+  it("[E2E-035] openIds rejects portfolio rows without a valid contract_id", async () => {
+    const runCli = vi
+      .fn()
+      .mockResolvedValueOnce({
+        code: 0,
+        stdout: '[{"account_id":"DOT90000001","contract_id":250331908401},{"account_id":"DOT90000001","contract_id":90071992547409931234}]\n',
+        stderr: "",
+      })
+      .mockResolvedValueOnce({ code: 0, stdout: '[{"account_id":"DOT90000001","symbol":"R_100"}]\n', stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: '[{"account_id":"DOT90000001","contract_id":null}]\n', stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: '[{"account_id":"DOT90000001","contract_id":"not-a-number"}]\n', stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: '[{"account_id":"DOT90000001","contract_id":-5}]\n', stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: '[{"account_id":"DOT90000001","contract_id":1.5}]\n', stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: '[{"account_id":"DOT90000001","contract_id":0}]\n', stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: '[{"account_id":"DOT90000001","contract_id":"0"}]\n', stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: '[{"account_id":"DOT90000001","contract_id":"007"}]\n', stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: '[{"account_id":"DOT90000001"}]\n', stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: '[{"account_id":"DOT90000001"},{"account_id":"DOT90000001"}]\n', stderr: "" });
+    vi.resetModules();
+    vi.doMock("./e2e/support/cli.js", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./e2e/support/cli.js")>()),
+      runCli,
+    }));
+    try {
+      const { openIds: mockedOpenIds } = await import("./e2e/signed-in/preconditions.js");
+      const { E2ECheckError: MockedCheckError } = await import("./e2e/support/check.js");
+      await expect(mockedOpenIds("/tmp/planted")).resolves.toEqual(new Set(["250331908401", "90071992547409931234"]));
+      for (let i = 0; i < 8; i += 1) {
+        let caught: unknown;
+        try {
+          await mockedOpenIds("/tmp/planted");
+        } catch (error) {
+          caught = error;
+        }
+        expect(caught).toBeInstanceOf(MockedCheckError);
+        const message = (caught as Error).message;
+        expect(message).toBe("deriv portfolio: every row has a contract_id");
+        expect(message).not.toMatch(/DOT90000001|R_100|not-a-number|007/);
+      }
+      // Two snapshots each with ID-less rows fail instead of collapsing to Set(["undefined"]) and comparing equal.
+      await expect(mockedOpenIds("/tmp/planted")).rejects.toThrow("deriv portfolio: every row has a contract_id");
+      await expect(mockedOpenIds("/tmp/planted")).rejects.toThrow("deriv portfolio: every row has a contract_id");
+    } finally {
+      vi.doUnmock("./e2e/support/cli.js");
+      vi.resetModules();
+    }
+  });
+
+  it("[E2E-035] cleanup listing closes the valid contract IDs and counts rows without a valid contract_id as still open", async () => {
+    const runCli = vi
+      .fn()
+      // First closeLeftovers: runningRuns -> [], first list -> one valid ID and one ID-less row, contractState -> cancellable, final list -> [].
+      .mockResolvedValueOnce({ code: 0, stdout: "[]\n", stderr: "" })
+      .mockResolvedValueOnce({
+        code: 0,
+        stdout: '[{"account_id":"ROT90000002","contract_id":250331908401},{"account_id":"ROT90000002","symbol":"R_100"}]\n',
+        stderr: "",
+      })
+      .mockResolvedValueOnce({ code: 0, stdout: '{"is_valid_to_cancel":1}\n', stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: "[]\n", stderr: "" })
+      // Second closeLeftovers: runningRuns -> [], first list -> [], final list -> ID-less row.
+      .mockResolvedValueOnce({ code: 0, stdout: "[]\n", stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: "[]\n", stderr: "" })
+      .mockResolvedValueOnce({ code: 0, stdout: '[{"account_id":"ROT90000002"}]\n', stderr: "" });
+    vi.resetModules();
+    vi.doMock("./e2e/support/cli.js", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./e2e/support/cli.js")>()),
+      runCli,
+    }));
+    try {
+      const { leftoversOn: mockedLeftoversOn, closeLeftovers: mockedCloseLeftovers } = await import("./e2e/signed-in/preconditions.js");
+      const fallback = vi.fn(() => ["250331908409"]);
+      const closed: string[] = [];
+      const first = mockedLeftoversOn("/tmp/planted", ["--account", "ROT90000002"], {
+        statuses: ["running"],
+        close: async (action, id) => {
+          closed.push(`${action} ${id}`);
+          return { code: 0 };
+        },
+        fallback,
+      });
+      const firstOpen = await mockedCloseLeftovers(first, { budgetMs: 375_000, wait: async () => undefined });
+      expect(firstOpen).toBeGreaterThanOrEqual(1);
+      expect(closed).toEqual(["cancel 250331908401"]);
+      expect(fallback).not.toHaveBeenCalled();
+
+      const second = mockedLeftoversOn("/tmp/planted", ["--account", "ROT90000002"], {
+        statuses: ["running"],
+        close: async () => ({ code: 0 }),
+      });
+      const secondOpen = await mockedCloseLeftovers(second, { budgetMs: 375_000, wait: async () => undefined });
+      expect(secondOpen).toBeGreaterThanOrEqual(1);
+      expect(runCli).toHaveBeenCalledTimes(7);
+    } finally {
+      vi.doUnmock("./e2e/support/cli.js");
+      vi.resetModules();
+    }
   });
 });
 

@@ -14,6 +14,7 @@ import { runCli } from "../support/cli.js";
 import { checkStake, STAKES } from "../support/stakes.js";
 import { runCard, type CardResult } from "../support/terminal.js";
 import {
+  ACCOUNT_LIST_RETRY_MS,
   checkClosed,
   checkLeftovers,
   cleanupAfter,
@@ -23,8 +24,10 @@ import {
   LEFTOVERS_HOOK_MS,
   leftoversBudget,
   leftoversOn,
+  newIds,
   openContracts,
-  openCount,
+  openIds,
+  RATE_LIMIT_WAIT_MS,
   readContractField,
   realUsdAccount,
   runEnded,
@@ -186,20 +189,20 @@ describe.skipIf(signInFailure !== null)("signed-in real account", () => {
       leftoversFailed = leftovers !== 0;
       checkLeftovers(leftovers);
     },
-    timeoutFor(3, LEFTOVERS_HOOK_MS),
+    timeoutFor(6, LEFTOVERS_HOOK_MS + RATE_LIMIT_WAIT_MS + ACCOUNT_LIST_RETRY_MS),
   );
 
   test(
     "[E2E-025] A declined buy card",
     async () => {
       checkAccount("deriv trade buy");
-      const before = await openCount(configHome, onReal([]));
+      const before = await openIds(configHome, onReal([]));
       const args = ["trade", "buy", "R_100", "--type", "CALL", "--duration", "5m", "--amount", STAKES.options, "--output", "json"];
       const label = commandLabel(args);
       const result = await card(args, "no", QUESTIONS.buy);
       checkStake(label, result.code, result.card);
       checkDeclined(label, result);
-      check(label, "no contract was bought", (await openCount(configHome, onReal([]))) === before);
+      check(label, "no contract was bought", newIds(before, await openIds(configHome, onReal([]))).length === 0);
     },
     timeoutFor(3),
   );
@@ -373,7 +376,7 @@ describe.skipIf(signInFailure !== null)("signed-in real account", () => {
     "[E2E-025] --yes refused on the real account",
     async () => {
       checkAccount("deriv trade buy");
-      const before = await openCount(configHome, onReal([]));
+      const before = await openIds(configHome, onReal([]));
       const args = onReal(["trade", "buy", "R_100", "--type", "CALL", "--duration", "5m", "--amount", STAKES.options, "--yes", "--output", "json"]);
       const label = commandLabel(args);
       const result = await run(args);
@@ -387,7 +390,7 @@ describe.skipIf(signInFailure !== null)("signed-in real account", () => {
           typeof error.message === "string" &&
           error.message.includes('"allow_real_with_yes": ['),
       );
-      check(label, "no contract was bought", (await openCount(configHome, onReal([]))) === before);
+      check(label, "no contract was bought", newIds(before, await openIds(configHome, onReal([]))).length === 0);
     },
     timeoutFor(3),
   );

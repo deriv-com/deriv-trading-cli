@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, test, vi } from "vitest";
+import { ExitCode } from "../src/exit-codes.js";
 import {
   apiCodeNote,
   check,
@@ -16,7 +17,7 @@ import {
   parseJsonList,
   parseJsonRecord,
 } from "./e2e/support/check.js";
-import { cliEnv, cliLabel, cliPath, REPO_ROOT, withConfigHome } from "./e2e/support/cli.js";
+import { CLI_TIMEOUT_MS, cliEnv, cliLabel, cliPath, REPO_ROOT, withConfigHome } from "./e2e/support/cli.js";
 import { e2eEnvironment, readBuildEnv } from "./e2e/support/environment.js";
 import ts from "typescript";
 import type { SerializedError, TestCase, TestModule } from "vitest/node";
@@ -33,24 +34,40 @@ import {
   beforeDeadline,
   BROWSER_LAUNCH_TIMEOUT_MS,
   BROWSER_PAGE_TIMEOUT_MS,
+  CANCEL_GAP_MS,
   checkClosed,
   checkLeftovers,
   checkRunEnded,
+  CLEANUP_LISTING_CAP_MS,
   cleanupAfter,
   CLI_CALLBACK_DEADLINE_MS,
+  CliExitError,
   closeLeftovers,
   CONSENT_TIMEOUT_MS,
+  CONTRACT_CHANGE_GAP_MS,
+  CONTRACT_CLOSE_MS,
+  contractUpdateTooFrequent,
+  type ContractState,
   leftoversBudget,
   LEFTOVERS_HOOK_MS,
   LOGIN_TIMEOUT_MS,
+  newIds,
+  RATE_LIMIT_BACKOFF_MS,
+  RATE_LIMIT_WAIT_MS,
+  rateLimited,
   realUsdAccount,
   runEnded,
   runStatusIn,
   runWithRetry,
+  SAME_START_RETRY_MS,
+  sameStartSellTime,
+  SETTLE_MS,
   SIGN_IN_STEP_LIMITS_MS,
   signedInPreconditions,
   smallestMultiplier,
   stopRunAfter,
+  TOO_FREQUENT_RETRY_MS,
+  waitSince,
   waitUntilSellable,
   withinLimit,
 } from "./e2e/signed-in/preconditions.js";
@@ -789,7 +806,7 @@ describe("E2E sellable wait", () => {
   });
 });
 
-const BUDGET = { budgetMs: 375_000 };
+const BUDGET = { budgetMs: 375_000, wait: async () => undefined };
 
 const SIGNED_IN_WORDS = ["--account", "--yes", "real_trading", "allow_real_with_yes", "config set", "accounts use"];
 const REAL_FILE = "tests/e2e/signed-in/real.e2e.ts";
@@ -848,11 +865,11 @@ function timeLimitProblems(source: string): string[] {
     const end = closes.sort((a, b) => a.index - b.index)[0];
     const body = block.slice(0, end?.index ?? block.length);
     const calls = (
-      body.match(/\bawait (?:run|runs|runCount|openCount|openContracts|streamCli|card|contractField|readContractField|buyMultipliers)\(/g) ?? []
+      body.match(/\bawait (?:run|runs|runCount|openIds|openContracts|streamCli|card|contractField|readContractField|buyMultipliers)\(/g) ?? []
     ).length;
     const waits = body.includes("waitUntilSellable(");
     if (calls < 2 && !waits) continue;
-    const limit = /^timeoutFor\((\d+)(?:, (\w+))?\)$/.exec(end?.[1] ?? "");
+    const limit = /^timeoutFor\((\d+)(?:, (\w+(?: \+ \w+)*))?\)$/.exec(end?.[1] ?? "");
     if (!limit || Number(limit[1]) < calls || (waits && limit[2] !== "SELLABLE_WAIT_MS")) problems.push(title);
   }
   return problems;
@@ -1053,10 +1070,12 @@ describe("E2E signed-in guards", () => {
       stopRun: async () => "stopped",
       runStatus: async () => "stopped",
       list: vi.fn(async () => [...open]),
-      cancellable: async (id: string) => id === "250331908402",
+      contractState: async (id: string): Promise<ContractState> => (id === "250331908402" ? "cancellable" : "not-cancellable"),
       cancel: async (id: string) => {
         calls.push(`cancel ${id}`);
+        if (id !== "250331908402") return false;
         open.delete(id);
+        return true;
       },
       waitUntilSellable: async (id: string) => {
         calls.push(`wait ${id}`);
@@ -1065,10 +1084,19 @@ describe("E2E signed-in guards", () => {
       sell: async (id: string) => {
         calls.push(`sell ${id}`);
         open.delete(id);
+        return true;
       },
     };
     await expect(closeLeftovers(contracts, BUDGET)).resolves.toBe(1);
-    expect(calls).toEqual(["wait 250331908401", "sell 250331908401", "cancel 250331908402", "wait 250331908403"]);
+    expect(calls).toEqual([
+      "wait 250331908401",
+      "sell 250331908401",
+      "cancel 250331908402",
+      "wait 250331908403",
+      "cancel 250331908403",
+      "wait 250331908403",
+      "cancel 250331908403",
+    ]);
     let message = "";
     try {
       checkLeftovers(1);
@@ -1091,7 +1119,9 @@ describe("E2E signed-in guards", () => {
       'leftoversOn(configHome, [], { statuses: ["running", "paused"], close: (action, id) => run(["trade", action, id, "--output", "json"]), fallback });',
     );
     const preconditions = readFileSync(join(REPO_ROOT, "tests/e2e/signed-in/preconditions.ts"), "utf8");
-    expect(preconditions).toContain('cancellable: async (id) => (await contractField(configHome, id, "is_valid_to_cancel", extraArgs)) === 1,');
+    expect(preconditions).toContain("const record = tryJsonRecord(result.stdout);");
+    expect(preconditions).toContain('if (record.is_sold === 1 || (typeof record.status === "string" && record.status !== "open")) return "closed";');
+    expect(preconditions).toContain('return record.is_valid_to_cancel === 1 ? "cancellable" : "not-cancellable";');
   });
 
   test("[E2E-017] Three contracts left open: both suites share the listing and contract helpers", () => {
@@ -1099,7 +1129,7 @@ describe("E2E signed-in guards", () => {
       const source = readFileSync(join(REPO_ROOT, file), "utf8");
       for (const copied of [
         /function (?:runs|openContracts|contractField)\(/,
-        /const (?:runCount|openCount) = /,
+        /const (?:runCount|openIds) = /,
         /multiplier_range/,
         /CLI_TIMEOUT_MS/,
         /"proposal_open_contract"/,
@@ -1112,6 +1142,15 @@ describe("E2E signed-in guards", () => {
     expect(() => smallestMultiplier("deriv market contracts", JSON.stringify([{ contract_type: "MULTUP" }]))).toThrow(
       new E2ECheckError("deriv market contracts: the MULTUP row has a multiplier_range"),
     );
+  });
+
+  test("[E2E-035] newIds returns only contract IDs added since before", () => {
+    expect(newIds(new Set(["1", "2"]), new Set(["1", "2"]))).toEqual([]);
+    expect(newIds(new Set(["1", "2"]), new Set(["1"]))).toEqual([]);
+    expect(newIds(new Set(["1", "2"]), new Set(["2", "3"]))).toEqual(["3"]);
+    expect(newIds(new Set(), new Set())).toEqual([]);
+    expect(newIds(new Set(), new Set(["1"]))).toEqual(["1"]);
+    expect(newIds(new Set(["1"]), new Set())).toEqual([]);
   });
 
   test("[E2E-021] A run left running", async () => {
@@ -1134,10 +1173,10 @@ describe("E2E signed-in guards", () => {
         calls.push("list contracts");
         return [];
       },
-      cancellable: async () => false,
-      cancel: async () => undefined,
+      contractState: async (): Promise<ContractState> => "not-cancellable",
+      cancel: async () => false,
       waitUntilSellable: async () => undefined,
-      sell: async () => undefined,
+      sell: async () => false,
     };
     await expect(closeLeftovers(leftovers, BUDGET)).resolves.toBe(2);
     expect(calls).toEqual([
@@ -1173,10 +1212,10 @@ describe("E2E signed-in guards", () => {
       stopRun: async () => runStatusIn({ code: 0, stdout: stop }),
       runStatus: read,
       list: async () => [],
-      cancellable: async () => false,
-      cancel: async () => undefined,
+      contractState: async (): Promise<ContractState> => "not-cancellable",
+      cancel: async () => false,
       waitUntilSellable: async () => undefined,
-      sell: async () => undefined,
+      sell: async () => false,
     });
     await expect(
       closeLeftovers(
@@ -1212,10 +1251,10 @@ describe("E2E signed-in guards", () => {
       stopRun: async () => runStatusIn(unknownCode),
       runStatus: async () => runStatusIn(read),
       list: async () => [],
-      cancellable: async () => false,
-      cancel: async () => undefined,
+      contractState: async (): Promise<ContractState> => "not-cancellable",
+      cancel: async () => false,
       waitUntilSellable: async () => undefined,
-      sell: async () => undefined,
+      sell: async () => false,
     });
     await expect(closeLeftovers(leftovers({ code: 0, stdout: '{"run_id":"run-planted-1","status":"stopped"}\n' }), BUDGET)).resolves.toBe(0);
     await expect(closeLeftovers(leftovers({ code: 0, stdout: '{"run_id":"run-planted-1","status":"running"}\n' }), BUDGET)).resolves.toBe(1);
@@ -1243,14 +1282,15 @@ describe("E2E signed-in guards", () => {
         stopRun: async () => "stopped",
         runStatus: async () => "stopped",
         list: async () => [...open],
-        cancellable: async () => false,
-        cancel: async () => undefined,
+        contractState: async (): Promise<ContractState> => "not-cancellable",
+        cancel: async () => false,
         waitUntilSellable: async (id: string) => {
           tried.push(id);
           vi.advanceTimersByTime(165_000);
         },
         sell: async (id: string) => {
           open.delete(id);
+          return true;
         },
       };
       await expect(closeLeftovers(leftovers, { budgetMs: 375_000 })).resolves.toBe(2);
@@ -1263,11 +1303,49 @@ describe("E2E signed-in guards", () => {
     expect(demo).toContain("const LEFTOVERS_BUDGET_MS = leftoversBudget(LEFTOVERS_HOOK_MS);");
     expect(LEFTOVERS_HOOK_MS).toBe(600_000);
     const preconditions = readFileSync(join(REPO_ROOT, "tests/e2e/signed-in/preconditions.ts"), "utf8");
-    expect(preconditions).toContain(
-      "export const leftoversBudget = (limitMs: number) => limitMs - (2 * CLI_TIMEOUT_MS + SELLABLE_WAIT_MS) - CLI_TIMEOUT_MS - 15_000;",
-    );
+    expect(preconditions).toContain("export const leftoversBudget = (limitMs: number) => limitMs - CONTRACT_CLOSE_MS - CLI_TIMEOUT_MS - 15_000;");
     expect(demo).toContain("{ budgetMs: LEFTOVERS_BUDGET_MS }");
     expect(demo).toContain("}, LEFTOVERS_HOOK_MS);");
+
+    // A full close pass started just before the deadline plus the final listing fits in LEFTOVERS_HOOK_MS.
+    vi.useFakeTimers();
+    try {
+      const budget = leftoversBudget(LEFTOVERS_HOOK_MS);
+      const startedAt = Date.now();
+      let listCalls = 0;
+      const leftovers = {
+        runningRuns: async () => {
+          vi.advanceTimersByTime(budget - 1);
+          return [];
+        },
+        stopRun: async () => "stopped",
+        runStatus: async () => "stopped",
+        list: async () => {
+          listCalls += 1;
+          if (listCalls === 2) vi.advanceTimersByTime(CLI_TIMEOUT_MS);
+          return ["250331908401"];
+        },
+        contractState: async (): Promise<ContractState> => {
+          vi.advanceTimersByTime(CLI_TIMEOUT_MS);
+          return "cancellable";
+        },
+        cancel: async () => {
+          vi.advanceTimersByTime(CLI_TIMEOUT_MS);
+          return false;
+        },
+        waitUntilSellable: async () => {
+          vi.advanceTimersByTime(CONTRACT_CLOSE_MS - 3 * CLI_TIMEOUT_MS);
+        },
+        sell: async () => {
+          vi.advanceTimersByTime(CLI_TIMEOUT_MS);
+          return false;
+        },
+      };
+      await expect(closeLeftovers(leftovers, { budgetMs: budget, wait: async () => undefined })).resolves.toBe(1);
+      expect(Date.now() - startedAt).toBeLessThan(LEFTOVERS_HOOK_MS);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("[E2E-023] The cleanup fails", async () => {
@@ -1278,10 +1356,10 @@ describe("E2E signed-in guards", () => {
       stopRun: async () => "stopped",
       runStatus: async () => "stopped",
       list: async () => [],
-      cancellable: async () => false,
-      cancel: async () => undefined,
+      contractState: async (): Promise<ContractState> => "not-cancellable",
+      cancel: async () => false,
       waitUntilSellable: async () => undefined,
-      sell: async () => undefined,
+      sell: async () => false,
     };
     await expect(closeLeftovers(failing, BUDGET)).resolves.toBeNull();
     await expect(
@@ -1293,14 +1371,16 @@ describe("E2E signed-in guards", () => {
     const contracts = {
       ...failing,
       list: async () => [...open],
-      cancellable: async (id: string) => id === "250331908401",
+      contractState: async (id: string): Promise<ContractState> => (id === "250331908401" ? "cancellable" : "not-cancellable"),
       cancel: async (id: string) => {
         calls.push(`cancel ${id}`);
         open.delete(id);
+        return true;
       },
       sell: async (id: string) => {
         calls.push(`sell ${id}`);
         open.delete(id);
+        return true;
       },
     };
     await expect(closeLeftovers(contracts, BUDGET)).resolves.toBeNull();
@@ -1319,6 +1399,486 @@ describe("E2E signed-in guards", () => {
     expect(demo).not.toContain(".catch(() => 0)");
     const body = demo.slice(testStart(demo, "[ADAT-003] No open contracts"));
     expect(body.indexOf("checkLeftovers(leftovers)")).toBeGreaterThan(body.indexOf('"stdout is []"'));
+  });
+
+  test("[E2E-033] The cleanup retries transient run and contract listing failures within CLEANUP_LISTING_CAP_MS", async () => {
+    expect(CLEANUP_LISTING_CAP_MS).toBe(90_000);
+    const base = {
+      stopRun: async () => "stopped",
+      runStatus: async () => "stopped",
+      contractState: async (): Promise<ContractState> => "not-cancellable",
+      cancel: async () => false,
+      waitUntilSellable: async () => undefined,
+      sell: async () => false,
+    };
+
+    // Runs listing rejects once with exit 1 then succeeds.
+    const runsWait = vi.fn(async () => undefined);
+    const runningRuns = vi.fn<() => Promise<string[]>>().mockRejectedValueOnce(new CliExitError(ExitCode.Unexpected)).mockResolvedValueOnce([]);
+    await expect(closeLeftovers({ ...base, runningRuns, list: async () => [] }, { budgetMs: 375_000, wait: runsWait })).resolves.toBe(0);
+    expect(runningRuns).toHaveBeenCalledTimes(2);
+    expect(runsWait).toHaveBeenCalledTimes(1);
+    expect(runsWait).toHaveBeenCalledWith(ACCOUNT_LIST_RETRY_MS);
+
+    // Runs listing rejects twice with exit 1 then succeeds -> still a count, waits [ACCOUNT_LIST_RETRY_MS, 15_000].
+    const runsTwiceWait = vi.fn<(ms: number) => Promise<void>>(async () => undefined);
+    const runningRunsTwice = vi
+      .fn<() => Promise<string[]>>()
+      .mockRejectedValueOnce(new CliExitError(ExitCode.Unexpected))
+      .mockRejectedValueOnce(new CliExitError(ExitCode.Unexpected))
+      .mockResolvedValueOnce([]);
+    await expect(
+      closeLeftovers({ ...base, runningRuns: runningRunsTwice, list: async () => [] }, { budgetMs: 375_000, wait: runsTwiceWait }),
+    ).resolves.toBe(0);
+    expect(runningRunsTwice).toHaveBeenCalledTimes(3);
+    expect(runsTwiceWait.mock.calls.map(([ms]) => ms)).toEqual([ACCOUNT_LIST_RETRY_MS, 15_000]);
+
+    // Runs listing keeps rejecting with exit 1 -> stops within CLEANUP_LISTING_CAP_MS and contracts are still tried.
+    vi.useFakeTimers();
+    try {
+      const startedAt = Date.now();
+      const runsFailWaits: number[] = [];
+      let runsEndedAt = startedAt;
+      const failingRuns = vi.fn<() => Promise<string[]>>().mockImplementation(async () => {
+        vi.advanceTimersByTime(15_000);
+        runsEndedAt = Date.now();
+        throw new CliExitError(ExitCode.Unexpected);
+      });
+      const open = new Set(["250331908401"]);
+      const sold: string[] = [];
+      await expect(
+        closeLeftovers(
+          {
+            ...base,
+            runningRuns: failingRuns,
+            list: async () => [...open],
+            sell: async (id) => {
+              sold.push(id);
+              open.delete(id);
+              return true;
+            },
+          },
+          {
+            budgetMs: leftoversBudget(LEFTOVERS_HOOK_MS),
+            wait: async (ms) => {
+              runsFailWaits.push(ms);
+              vi.advanceTimersByTime(ms);
+            },
+          },
+        ),
+      ).resolves.toBeNull();
+      expect(failingRuns).toHaveBeenCalledTimes(2);
+      expect(runsEndedAt - startedAt).toBeLessThanOrEqual(CLEANUP_LISTING_CAP_MS);
+      expect(runsFailWaits).toEqual([ACCOUNT_LIST_RETRY_MS, SETTLE_MS]);
+      expect(sold).toEqual(["250331908401"]);
+
+      // First contract listing keeps rejecting with exit 1 -> stops within CLEANUP_LISTING_CAP_MS and uses fallback.
+      const listStart = Date.now();
+      const listCapWaits: number[] = [];
+      let listCalls = 0;
+      const triedFallback: string[] = [];
+      await expect(
+        closeLeftovers(
+          {
+            ...base,
+            runningRuns: async () => [],
+            fallback: () => ["250331908402"],
+            list: async () => {
+              listCalls += 1;
+              if (listCalls <= 3) throw new CliExitError(ExitCode.Unexpected);
+              return [];
+            },
+            sell: async (id) => {
+              triedFallback.push(id);
+              return true;
+            },
+          },
+          {
+            budgetMs: leftoversBudget(LEFTOVERS_HOOK_MS),
+            wait: async (ms) => {
+              listCapWaits.push(ms);
+              vi.advanceTimersByTime(ms);
+            },
+          },
+        ),
+      ).resolves.toBe(0);
+      expect(listCalls).toBe(4);
+      expect(listCapWaits).toEqual([ACCOUNT_LIST_RETRY_MS, 15_000, SETTLE_MS]);
+      expect(Date.now() - listStart).toBeLessThanOrEqual(CLEANUP_LISTING_CAP_MS);
+      expect(triedFallback).toEqual(["250331908402"]);
+
+      // Final listing keeps the full retry schedule within remaining().
+      const finalWaits: number[] = [];
+      let finalListCalls = 0;
+      await expect(
+        closeLeftovers(
+          {
+            ...base,
+            runningRuns: async () => [],
+            list: async () => {
+              finalListCalls += 1;
+              if (finalListCalls === 1) return [];
+              throw new CliExitError(ExitCode.Unexpected);
+            },
+          },
+          {
+            budgetMs: 375_000,
+            wait: async (ms) => {
+              finalWaits.push(ms);
+              vi.advanceTimersByTime(ms);
+            },
+          },
+        ),
+      ).resolves.toBe(1);
+      expect(finalListCalls).toBe(6);
+      expect(finalWaits).toEqual([ACCOUNT_LIST_RETRY_MS, ...RATE_LIMIT_BACKOFF_MS]);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Non-exit-1 listing failures (exit 3 and exit 4) are not retried (no waits).
+    for (const code of [ExitCode.Unauthorized, ExitCode.Forbidden]) {
+      const noRetryWait = vi.fn<(ms: number) => Promise<void>>(async () => undefined);
+      const authRuns = vi.fn<() => Promise<string[]>>().mockRejectedValue(new CliExitError(code));
+      await expect(
+        closeLeftovers({ ...base, runningRuns: authRuns, list: async () => [] }, { budgetMs: 375_000, wait: noRetryWait }),
+      ).resolves.toBeNull();
+      expect(authRuns).toHaveBeenCalledTimes(1);
+      expect(noRetryWait).not.toHaveBeenCalled();
+
+      const authList = vi.fn<() => Promise<string[]>>().mockRejectedValue(new CliExitError(code));
+      await expect(
+        closeLeftovers({ ...base, runningRuns: async () => [], list: authList }, { budgetMs: 375_000, wait: noRetryWait }),
+      ).rejects.toThrow(CliExitError);
+      expect(authList).toHaveBeenCalledTimes(1);
+      expect(noRetryWait).not.toHaveBeenCalled();
+    }
+
+    // Contracts listing rejects once with exit 1 then succeeds -> contracts are closed.
+    const open = new Set(["250331908401"]);
+    const listWait = vi.fn<(ms: number) => Promise<void>>(async () => undefined);
+    const list = vi
+      .fn<() => Promise<string[]>>()
+      .mockRejectedValueOnce(new CliExitError(ExitCode.Unexpected))
+      .mockImplementation(async () => [...open]);
+    const sold: string[] = [];
+    await expect(
+      closeLeftovers(
+        {
+          ...base,
+          runningRuns: async () => [],
+          list,
+          sell: async (id) => {
+            sold.push(id);
+            open.delete(id);
+            return true;
+          },
+        },
+        { budgetMs: 375_000, wait: listWait },
+      ),
+    ).resolves.toBe(0);
+    expect(sold).toEqual(["250331908401"]);
+    expect(listWait.mock.calls.map(([ms]) => ms)).toEqual([ACCOUNT_LIST_RETRY_MS, SETTLE_MS]);
+
+    // Final re-read rejects once with exit 1 then succeeds.
+    const rereadWait = vi.fn(async () => undefined);
+    const rereadList = vi
+      .fn<() => Promise<string[]>>()
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new CliExitError(ExitCode.Unexpected))
+      .mockResolvedValueOnce([]);
+    await expect(closeLeftovers({ ...base, runningRuns: async () => [], list: rereadList }, { budgetMs: 375_000, wait: rereadWait })).resolves.toBe(
+      0,
+    );
+    expect(rereadList).toHaveBeenCalledTimes(3);
+    expect(rereadWait).toHaveBeenCalledWith(ACCOUNT_LIST_RETRY_MS);
+
+    // No retry once the budget is spent.
+    const spentWait = vi.fn(async () => undefined);
+    const spentRuns = vi.fn<() => Promise<string[]>>().mockRejectedValueOnce(new CliExitError(ExitCode.Unexpected));
+    await expect(closeLeftovers({ ...base, runningRuns: spentRuns, list: async () => [] }, { budgetMs: 0, wait: spentWait })).resolves.toBeNull();
+    expect(spentRuns).toHaveBeenCalledTimes(1);
+    expect(spentWait).not.toHaveBeenCalled();
+  });
+
+  test("[E2E-034] A contractState read that always exits 1 is tried at most twice and keeps the close reserve", async () => {
+    vi.useFakeTimers();
+    try {
+      const open = new Set(["250331908401"]);
+      const waits: number[] = [];
+      const contractState = vi.fn<() => Promise<ContractState | undefined>>().mockRejectedValue(new CliExitError(ExitCode.Unexpected));
+      await expect(
+        closeLeftovers(
+          {
+            runningRuns: async () => [],
+            stopRun: async () => "stopped",
+            runStatus: async () => "stopped",
+            list: async () => [...open],
+            contractState,
+            cancel: async (id) => {
+              open.delete(id);
+              return true;
+            },
+            waitUntilSellable: async () => undefined,
+            sell: async () => false,
+          },
+          {
+            budgetMs: ACCOUNT_LIST_RETRY_MS + CONTRACT_CLOSE_MS,
+            wait: async (ms) => {
+              waits.push(ms);
+              vi.advanceTimersByTime(ms);
+            },
+          },
+        ),
+      ).resolves.toBe(0);
+      expect(contractState).toHaveBeenCalledTimes(2);
+      expect(waits).toEqual([ACCOUNT_LIST_RETRY_MS, SETTLE_MS]);
+
+      // Below ACCOUNT_LIST_RETRY_MS + CONTRACT_CLOSE_MS -> no retry, tried once.
+      const tightOpen = new Set(["250331908402"]);
+      const tightWaits: number[] = [];
+      const tightState = vi.fn<() => Promise<ContractState | undefined>>().mockRejectedValue(new CliExitError(ExitCode.Unexpected));
+      await expect(
+        closeLeftovers(
+          {
+            runningRuns: async () => [],
+            stopRun: async () => "stopped",
+            runStatus: async () => "stopped",
+            list: async () => [...tightOpen],
+            contractState: tightState,
+            cancel: async (id) => {
+              tightOpen.delete(id);
+              return true;
+            },
+            waitUntilSellable: async () => undefined,
+            sell: async () => false,
+          },
+          {
+            budgetMs: ACCOUNT_LIST_RETRY_MS + CONTRACT_CLOSE_MS - 1,
+            wait: async (ms) => {
+              tightWaits.push(ms);
+              vi.advanceTimersByTime(ms);
+            },
+          },
+        ),
+      ).resolves.toBe(0);
+      expect(tightState).toHaveBeenCalledTimes(1);
+      expect(tightWaits).toEqual([SETTLE_MS]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("[E2E-034] Pass 1 tries every contract before pass 2 retries only the failed ones", async () => {
+    const open = new Set(["250331908401", "250331908402", "250331908403"]);
+    const events: string[] = [];
+    const leftovers = {
+      runningRuns: async () => [],
+      stopRun: async () => "stopped",
+      runStatus: async () => "stopped",
+      list: async () => [...open],
+      contractState: async (id: string): Promise<ContractState> => {
+        events.push(`state ${id}`);
+        return id === "250331908402" ? "cancellable" : "not-cancellable";
+      },
+      cancel: async (id: string) => {
+        events.push(`cancel ${id}`);
+        if (id !== "250331908402") return false;
+        open.delete(id);
+        return true;
+      },
+      waitUntilSellable: async (id: string) => {
+        events.push(`wait ${id}`);
+      },
+      sell: async (id: string) => {
+        events.push(`sell ${id}`);
+        if (id === "250331908401") return false;
+        open.delete(id);
+        return true;
+      },
+    };
+    await expect(
+      closeLeftovers(leftovers, {
+        budgetMs: leftoversBudget(LEFTOVERS_HOOK_MS),
+        wait: async (ms) => {
+          events.push(`sleep ${ms}`);
+        },
+      }),
+    ).resolves.toBe(1);
+    expect(events).toEqual([
+      "state 250331908401",
+      "wait 250331908401",
+      "sell 250331908401",
+      "cancel 250331908401",
+      "state 250331908402",
+      "cancel 250331908402",
+      "state 250331908403",
+      "wait 250331908403",
+      "sell 250331908403",
+      `sleep ${RATE_LIMIT_BACKOFF_MS[0]}`,
+      "state 250331908401",
+      "wait 250331908401",
+      "sell 250331908401",
+      "cancel 250331908401",
+      `sleep ${SETTLE_MS}`,
+    ]);
+
+    // Pass 2 stops once remaining() < CONTRACT_CLOSE_MS; a failed ID not retried stays failed, not untried.
+    vi.useFakeTimers();
+    try {
+      const retryWait = RATE_LIMIT_BACKOFF_MS[0] ?? 0;
+      const pass2Events: string[] = [];
+      let listCalls = 0;
+      let firstContractCalls = 0;
+      const bounded = {
+        runningRuns: async () => [],
+        stopRun: async () => "stopped",
+        runStatus: async () => "stopped",
+        list: async () => {
+          listCalls += 1;
+          return listCalls === 1 ? ["250331908401", "250331908402"] : [];
+        },
+        contractState: async (id: string): Promise<ContractState> => {
+          pass2Events.push(`state ${id}`);
+          if (id === "250331908401") {
+            firstContractCalls += 1;
+            if (firstContractCalls === 2) vi.advanceTimersByTime(1);
+          }
+          return "cancellable";
+        },
+        cancel: async () => false,
+        waitUntilSellable: async () => undefined,
+        sell: async () => false,
+      };
+      await expect(
+        closeLeftovers(bounded, {
+          budgetMs: retryWait + CONTRACT_CLOSE_MS,
+          wait: async (ms) => {
+            pass2Events.push(`sleep ${ms}`);
+            vi.advanceTimersByTime(ms);
+          },
+        }),
+      ).resolves.toBe(0);
+      expect(pass2Events).toEqual(["state 250331908401", "state 250331908402", `sleep ${retryWait}`, "state 250331908401"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("[E2E-034] Stale final portfolio listing with a confirmed-closed contract re-reads once after SETTLE_MS", async () => {
+    vi.useFakeTimers();
+    try {
+      const base = {
+        runningRuns: async () => [],
+        stopRun: async () => "stopped" as const,
+        runStatus: async () => "stopped",
+        cancel: async () => false,
+        waitUntilSellable: async () => undefined,
+        sell: async () => false,
+      };
+
+      // (a) Contract reads "closed", first final listing still lists it, re-read doesn't -> result 0, one SETTLE_MS wait.
+      let aListCalls = 0;
+      const aWaits: number[] = [];
+      await expect(
+        closeLeftovers(
+          {
+            ...base,
+            list: async () => {
+              aListCalls += 1;
+              return aListCalls <= 2 ? ["250331908401"] : [];
+            },
+            contractState: async () => "closed",
+          },
+          {
+            budgetMs: SETTLE_MS + CLI_TIMEOUT_MS,
+            wait: async (ms) => {
+              aWaits.push(ms);
+              vi.advanceTimersByTime(ms);
+            },
+          },
+        ),
+      ).resolves.toBe(0);
+      expect(aListCalls).toBe(3);
+      expect(aWaits).toEqual([SETTLE_MS]);
+
+      // (b) Re-read still lists the confirmed-closed contract -> counted open (re-read at most once).
+      let bListCalls = 0;
+      const bWaits: number[] = [];
+      await expect(
+        closeLeftovers(
+          {
+            ...base,
+            list: async () => {
+              bListCalls += 1;
+              return ["250331908401"];
+            },
+            contractState: async () => "closed",
+          },
+          {
+            budgetMs: 2 * (SETTLE_MS + CLI_TIMEOUT_MS),
+            wait: async (ms) => {
+              bWaits.push(ms);
+              vi.advanceTimersByTime(ms);
+            },
+          },
+        ),
+      ).resolves.toBe(1);
+      expect(bListCalls).toBe(3);
+      expect(bWaits).toEqual([SETTLE_MS]);
+
+      // (c) No confirmed-closed ID in the final listing -> no re-read.
+      let cListCalls = 0;
+      const cWaits: number[] = [];
+      await expect(
+        closeLeftovers(
+          {
+            ...base,
+            list: async () => {
+              cListCalls += 1;
+              return cListCalls === 1 ? ["250331908401"] : ["250331908499"];
+            },
+            contractState: async () => "closed",
+          },
+          {
+            budgetMs: SETTLE_MS + CLI_TIMEOUT_MS,
+            wait: async (ms) => {
+              cWaits.push(ms);
+              vi.advanceTimersByTime(ms);
+            },
+          },
+        ),
+      ).resolves.toBe(1);
+      expect(cListCalls).toBe(2);
+      expect(cWaits).toEqual([]);
+
+      // (d) No time left for the re-read -> no re-read.
+      let dListCalls = 0;
+      const dWaits: number[] = [];
+      await expect(
+        closeLeftovers(
+          {
+            ...base,
+            list: async () => {
+              dListCalls += 1;
+              return ["250331908401"];
+            },
+            contractState: async () => "closed",
+          },
+          {
+            budgetMs: SETTLE_MS + CLI_TIMEOUT_MS - 1,
+            wait: async (ms) => {
+              dWaits.push(ms);
+              vi.advanceTimersByTime(ms);
+            },
+          },
+        ),
+      ).resolves.toBe(1);
+      expect(dListCalls).toBe(2);
+      expect(dWaits).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("[E2E-017] The leftover count is reported last", () => {
@@ -1463,19 +2023,102 @@ describe("E2E real-account tests", () => {
   });
 
   test("[E2E-025] The real Options account: a transient failure is retried once", async () => {
-    const reply = (code: number | null) => ({ code, stdout: "", stderr: "" });
-    const attempt = async (codes: (number | null)[]) => {
-      const queue = [...codes];
-      const run = vi.fn(async () => reply(queue.shift() ?? null));
+    const reply = (code: number | null, stderr = "") => ({ code, stdout: "", stderr });
+    const rateLimitStderr = `${JSON.stringify({ error: { code: "api_error", message: "planted", exitCode: 1, apiCode: "RateLimit" } })}\n`;
+    const otherApiStderr = `${JSON.stringify({ error: { code: "api_error", message: "planted", exitCode: 1, apiCode: "InvalidToken" } })}\n`;
+    const attempt = async (replies: { code: number | null; stderr?: string }[]) => {
+      const queue = [...replies];
+      const run = vi.fn(async () => {
+        const next = queue.shift();
+        return reply(next?.code ?? null, next?.stderr ?? "");
+      });
       const wait = vi.fn<(ms: number) => Promise<void>>(async () => undefined);
       const result = await runWithRetry(run, wait);
-      return { result: result.code, runs: run.mock.calls.length, waits: wait.mock.calls.map(([ms]) => ms) };
+      return { result: result.code, stderr: result.stderr, runs: run.mock.calls.length, waits: wait.mock.calls.map(([ms]) => ms) };
     };
     expect(ACCOUNT_LIST_RETRY_MS).toBe(5_000);
-    expect(await attempt([1, 0])).toEqual({ result: 0, runs: 2, waits: [5_000] });
-    expect(await attempt([1, 1])).toEqual({ result: 1, runs: 2, waits: [5_000] });
-    expect(await attempt([1, 3])).toEqual({ result: 3, runs: 2, waits: [5_000] });
-    for (const code of [0, 2, 3, 4, null]) expect(await attempt([code, 0]), String(code)).toEqual({ result: code, runs: 1, waits: [] });
+    expect(RATE_LIMIT_BACKOFF_MS).toEqual([15_000, 30_000, 60_000]);
+    expect(RATE_LIMIT_WAIT_MS).toBe(105_000);
+    expect(rateLimited(rateLimitStderr)).toBe(true);
+    expect(rateLimited(`Some note\n${rateLimitStderr}`)).toBe(true);
+    expect(rateLimited(otherApiStderr)).toBe(false);
+    expect(rateLimited(`${JSON.stringify({ error: { code: "network_error", apiCode: "RateLimit" } })}\n`)).toBe(false);
+    expect(rateLimited("")).toBe(false);
+    expect(rateLimited("Error: planted\n")).toBe(false);
+
+    expect(await attempt([{ code: 1 }, { code: 0 }])).toEqual({ result: 0, stderr: "", runs: 2, waits: [ACCOUNT_LIST_RETRY_MS] });
+    expect(await attempt([{ code: 1 }, { code: 1 }])).toEqual({ result: 1, stderr: "", runs: 2, waits: [ACCOUNT_LIST_RETRY_MS] });
+    expect(await attempt([{ code: 1 }, { code: 3 }])).toEqual({ result: 3, stderr: "", runs: 2, waits: [ACCOUNT_LIST_RETRY_MS] });
+    for (const code of [0, 2, 3, 4, null]) {
+      expect(await attempt([{ code }, { code: 0 }]), String(code)).toEqual({ result: code, stderr: "", runs: 1, waits: [] });
+      expect(await attempt([{ code, stderr: rateLimitStderr }, { code: 0 }]), `${code} rateLimited`).toEqual({
+        result: code,
+        stderr: rateLimitStderr,
+        runs: 1,
+        waits: [],
+      });
+    }
+    expect(await attempt([{ code: 1, stderr: rateLimitStderr }, { code: 0 }])).toEqual({
+      result: 0,
+      stderr: "",
+      runs: 2,
+      waits: [15_000],
+    });
+    expect(
+      await attempt([
+        { code: 1, stderr: rateLimitStderr },
+        { code: 1, stderr: rateLimitStderr },
+        { code: 1, stderr: rateLimitStderr },
+        { code: 1, stderr: rateLimitStderr },
+      ]),
+    ).toEqual({
+      result: 1,
+      stderr: rateLimitStderr,
+      runs: 4,
+      waits: [15_000, 30_000, 60_000],
+    });
+    expect(await attempt([{ code: 1, stderr: rateLimitStderr }, { code: 1, stderr: otherApiStderr }, { code: 0 }])).toEqual({
+      result: 0,
+      stderr: "",
+      runs: 3,
+      waits: [15_000, ACCOUNT_LIST_RETRY_MS],
+    });
+    expect(
+      await attempt([{ code: 1, stderr: rateLimitStderr }, { code: 1, stderr: otherApiStderr }, { code: 1, stderr: otherApiStderr }, { code: 0 }]),
+    ).toEqual({
+      result: 1,
+      stderr: otherApiStderr,
+      runs: 3,
+      waits: [15_000, ACCOUNT_LIST_RETRY_MS],
+    });
+    expect(await attempt([{ code: 1 }, { code: 1, stderr: rateLimitStderr }, { code: 0 }])).toEqual({
+      result: 0,
+      stderr: "",
+      runs: 3,
+      waits: [ACCOUNT_LIST_RETRY_MS, 15_000],
+    });
+    expect(
+      await attempt([
+        { code: 1 },
+        { code: 1, stderr: rateLimitStderr },
+        { code: 1, stderr: rateLimitStderr },
+        { code: 1, stderr: rateLimitStderr },
+        { code: 1, stderr: rateLimitStderr },
+      ]),
+    ).toEqual({
+      result: 1,
+      stderr: rateLimitStderr,
+      runs: 5,
+      waits: [ACCOUNT_LIST_RETRY_MS, 15_000, 30_000, 60_000],
+    });
+    expect(
+      await attempt([{ code: 1, stderr: rateLimitStderr }, { code: 1, stderr: otherApiStderr }, { code: 1, stderr: rateLimitStderr }, { code: 0 }]),
+    ).toEqual({
+      result: 0,
+      stderr: "",
+      runs: 4,
+      waits: [15_000, ACCOUNT_LIST_RETRY_MS, 30_000],
+    });
     vi.useFakeTimers();
     try {
       const run = vi
@@ -1495,10 +2138,10 @@ describe("E2E real-account tests", () => {
     const first = source.slice(testStart(source, "[E2E-025] The real Options account"), testStart(source, "[E2E-025] A declined buy card"));
     expect(first).toContain("const result = await runWithRetry(() => run(args));");
     expect(first).toContain("checkExit(label, result, 0);");
-    expect(flat(first)).toContain(flat("}, timeoutFor(3, LEFTOVERS_HOOK_MS));"));
+    expect(flat(first)).toContain(flat("}, timeoutFor(6, LEFTOVERS_HOOK_MS + RATE_LIMIT_WAIT_MS + ACCOUNT_LIST_RETRY_MS));"));
     const preconditions = readFileSync(join(REPO_ROOT, "tests/e2e/signed-in/preconditions.ts"), "utf8");
     expect(preconditions).toContain('import { ExitCode } from "../../../src/exit-codes.js";');
-    expect(preconditions).toContain("first.code !== ExitCode.Unexpected");
+    expect(preconditions).toContain("result.code !== ExitCode.Unexpected");
     expect(preconditions).not.toMatch(/ExitCode\.(?:Unauthorized|Forbidden|Usage)/);
   });
 
@@ -1525,7 +2168,7 @@ describe("E2E real-account tests", () => {
     expect(first.indexOf("await writeSettings({ realTrading: true, allowYes: false });")).toBeLessThan(
       first.indexOf("closeLeftovers(realLeftovers(), { budgetMs: LEFTOVERS_BUDGET_MS }).catch(() => null)"),
     );
-    expect(flat(first)).toContain(flat("}, timeoutFor(3, LEFTOVERS_HOOK_MS));"));
+    expect(flat(first)).toContain(flat("}, timeoutFor(6, LEFTOVERS_HOOK_MS + RATE_LIMIT_WAIT_MS + ACCOUNT_LIST_RETRY_MS));"));
     expect(source).toContain("const LEFTOVERS_BUDGET_MS = leftoversBudget(LEFTOVERS_HOOK_MS);");
     const cleanup = first.indexOf("closeLeftovers(realLeftovers(), { budgetMs: LEFTOVERS_BUDGET_MS }).catch(() => null)");
     expect(first.indexOf("leftoversFailed = leftovers !== 0;")).toBeGreaterThan(cleanup);
@@ -1706,7 +2349,7 @@ describe("E2E real-account tests", () => {
     expect(flat(body)).toContain(flat('}, async () => runId !== undefined && (await run(onReal(["auto", "stop", runId, "--output", "json"]))));'));
   });
 
-  test("[E2E-025] A declined auto resume card: only an ended run's error reads as ended", () => {
+  test("[E2E-025] A declined auto resume card: only an ended run's error reads as ended", async () => {
     const apiError = (apiCode?: string) =>
       `${JSON.stringify({ error: { code: "api_error", message: "planted", exitCode: 1, ...(apiCode && { apiCode }) } })}\n`;
     for (const apiCode of ["RunNotRunning", "RunAlreadyStopped", "InvalidState"]) expect(runEnded(apiError(apiCode)), apiCode).toBe(true);
@@ -1730,6 +2373,36 @@ describe("E2E real-account tests", () => {
     });
     for (const stderr of ["", "null\n", "Error: planted\n", '{"error":"planted"}\n', '[{"error":{}}]\n'])
       expect(lastErrorRecord(stderr), stderr).toBeUndefined();
+    expect(SAME_START_RETRY_MS).toBe(2_000);
+    expect(CONTRACT_CHANGE_GAP_MS).toBe(5_000);
+    expect(CANCEL_GAP_MS).toBe(2_000);
+    expect(TOO_FREQUENT_RETRY_MS).toBe(10_000);
+    expect(sameStartSellTime(apiError("SameStartSellTime"))).toBe(true);
+    expect(sameStartSellTime(`Some note\n${apiError("SameStartSellTime")}`)).toBe(true);
+    expect(sameStartSellTime(apiError("DealCancellationNotBought"))).toBe(false);
+    expect(sameStartSellTime(apiError())).toBe(false);
+    expect(sameStartSellTime(`${JSON.stringify({ error: { code: "network_error", apiCode: "SameStartSellTime" } })}\n`)).toBe(false);
+    expect(sameStartSellTime("")).toBe(false);
+    expect(sameStartSellTime("null\n")).toBe(false);
+    expect(sameStartSellTime("Error: planted\n")).toBe(false);
+    expect(contractUpdateTooFrequent(apiError("ContractUpdateTooFrequent"))).toBe(true);
+    expect(contractUpdateTooFrequent(`Some note\n${apiError("ContractUpdateTooFrequent")}`)).toBe(true);
+    expect(contractUpdateTooFrequent(apiError("SameStartSellTime"))).toBe(false);
+    expect(contractUpdateTooFrequent(apiError("DealCancellationNotBought"))).toBe(false);
+    expect(contractUpdateTooFrequent(apiError())).toBe(false);
+    expect(contractUpdateTooFrequent(`${JSON.stringify({ error: { code: "network_error", apiCode: "ContractUpdateTooFrequent" } })}\n`)).toBe(false);
+    expect(contractUpdateTooFrequent("")).toBe(false);
+    expect(contractUpdateTooFrequent("null\n")).toBe(false);
+    expect(contractUpdateTooFrequent("Error: planted\n")).toBe(false);
+    const waits: number[] = [];
+    const wait = async (ms: number) => {
+      waits.push(ms);
+    };
+    await waitSince(10_000, 5_000, wait, () => 12_000);
+    await waitSince(10_000, 5_000, wait, () => 15_000);
+    await waitSince(10_000, 5_000, wait, () => 20_000);
+    await waitSince(undefined, 5_000, wait, () => 12_000);
+    expect(waits).toEqual([3_000]);
     const files = ["tests/e2e/signed-in/preconditions.ts", REAL_FILE, "tests/e2e/signed-in/sign-out.e2e.ts"].map((file) =>
       readFileSync(join(REPO_ROOT, file), "utf8"),
     );
@@ -1737,6 +2410,84 @@ describe("E2E real-account tests", () => {
       expect(source).toContain("lastErrorRecord(");
       expect(source).not.toContain('.split("\\n").at(-1)');
     }
+  });
+
+  test("[E2E-030] Deal cancellation waits out CANCEL_GAP_MS and retries once on SameStartSellTime", () => {
+    expect(CANCEL_GAP_MS).toBe(2_000);
+    expect(SAME_START_RETRY_MS).toBe(2_000);
+    expect(sameStartSellTime(`${JSON.stringify({ error: { code: "api_error", apiCode: "SameStartSellTime" } })}\n`)).toBe(true);
+    const demo = readFileSync(join(REPO_ROOT, "tests/e2e/signed-in/demo.e2e.ts"), "utf8");
+    expect(demo).toContain("await waitSince(boughtAt, CANCEL_GAP_MS);");
+    expect(demo).toContain("sameStartSellTime(");
+    expect(demo).toContain("SAME_START_RETRY_MS");
+  });
+
+  test("[E2E-031] Contract updates wait out CONTRACT_CHANGE_GAP_MS and retry once on ContractUpdateTooFrequent", async () => {
+    expect(CONTRACT_CHANGE_GAP_MS).toBe(5_000);
+    expect(TOO_FREQUENT_RETRY_MS).toBe(10_000);
+    expect(contractUpdateTooFrequent(`${JSON.stringify({ error: { code: "api_error", apiCode: "ContractUpdateTooFrequent" } })}\n`)).toBe(true);
+    const waits: number[] = [];
+    await waitSince(
+      10_000,
+      CONTRACT_CHANGE_GAP_MS,
+      async (ms) => void waits.push(ms),
+      () => 12_000,
+    );
+    expect(waits).toEqual([3_000]);
+    const demo = readFileSync(join(REPO_ROOT, "tests/e2e/signed-in/demo.e2e.ts"), "utf8");
+    expect(demo).toContain("await waitSince(multipliersChangedAt, CONTRACT_CHANGE_GAP_MS);");
+    expect(demo).toContain("contractUpdateTooFrequent(");
+    expect(demo).toContain("TOO_FREQUENT_RETRY_MS");
+  });
+
+  test("[E2E-032] runWithRetry backs off on RateLimit and keeps one retry for other exit-1 errors", async () => {
+    const rateLimit = `${JSON.stringify({ error: { code: "api_error", apiCode: "RateLimit" } })}\n`;
+    const other = `${JSON.stringify({ error: { code: "api_error", apiCode: "InternalError" } })}\n`;
+    const runSeq = async (results: { code: number | null; stdout: string; stderr: string }[]) => {
+      const waits: number[] = [];
+      let index = 0;
+      const reply = await runWithRetry(
+        async () => results[index++]!,
+        async (ms) => void waits.push(ms),
+      );
+      return { reply, waits, runs: index };
+    };
+    const rateThenTransient = await runSeq([
+      { code: 1, stdout: "", stderr: rateLimit },
+      { code: 1, stdout: "", stderr: other },
+      { code: 0, stdout: "[]", stderr: "" },
+    ]);
+    expect(rateThenTransient.reply.code).toBe(0);
+    expect(rateThenTransient.waits).toEqual([RATE_LIMIT_BACKOFF_MS[0], ACCOUNT_LIST_RETRY_MS]);
+
+    const transientThenRate = await runSeq([
+      { code: 1, stdout: "", stderr: other },
+      { code: 1, stdout: "", stderr: rateLimit },
+      { code: 0, stdout: "[]", stderr: "" },
+    ]);
+    expect(transientThenRate.reply.code).toBe(0);
+    expect(transientThenRate.waits).toEqual([ACCOUNT_LIST_RETRY_MS, RATE_LIMIT_BACKOFF_MS[0]]);
+
+    const transientThenExhausted = await runSeq([
+      { code: 1, stdout: "", stderr: other },
+      { code: 1, stdout: "", stderr: rateLimit },
+      { code: 1, stdout: "", stderr: rateLimit },
+      { code: 1, stdout: "", stderr: rateLimit },
+      { code: 1, stdout: "", stderr: rateLimit },
+    ]);
+    expect(transientThenExhausted.reply.code).toBe(1);
+    expect(transientThenExhausted.reply.stderr).toBe(rateLimit);
+    expect(transientThenExhausted.runs).toBe(5);
+    expect(transientThenExhausted.waits).toEqual([ACCOUNT_LIST_RETRY_MS, ...RATE_LIMIT_BACKOFF_MS]);
+
+    const resumed = await runSeq([
+      { code: 1, stdout: "", stderr: rateLimit },
+      { code: 1, stdout: "", stderr: other },
+      { code: 1, stdout: "", stderr: rateLimit },
+      { code: 0, stdout: "[]", stderr: "" },
+    ]);
+    expect(resumed.reply.code).toBe(0);
+    expect(resumed.waits).toEqual([RATE_LIMIT_BACKOFF_MS[0], ACCOUNT_LIST_RETRY_MS, RATE_LIMIT_BACKOFF_MS[1]]);
   });
 
   test("[E2E-025] A declined auto resume card: the run is stopped when a check fails", async () => {
