@@ -17,25 +17,33 @@ import {
 import { runCli, streamCli } from "../support/cli.js";
 import { checkStake, STAKES } from "../support/stakes.js";
 import {
+  CANCEL_GAP_MS,
   checkClosed,
   checkCredentialsFile,
   checkLeftovers,
   checkRunEnded,
   checkSignIn,
   closeLeftovers,
+  CONTRACT_CHANGE_GAP_MS,
   contractField,
   contractIdIn,
+  contractUpdateTooFrequent,
   LEFTOVERS_HOOK_MS,
   leftoversBudget,
   leftoversOn,
   LOGIN_TIMEOUT_MS,
-  openCount,
+  newIds,
+  openIds,
   pollUntil,
   runCount,
+  SAME_START_RETRY_MS,
+  sameStartSellTime,
   SELLABLE_WAIT,
   SELLABLE_WAIT_MS,
   smallestMultiplier,
   timeoutFor,
+  TOO_FREQUENT_RETRY_MS,
+  waitSince,
   waitUntilSellable,
 } from "./preconditions.js";
 
@@ -85,6 +93,7 @@ describe("signed-in sign-in", () => {
 describe.skipIf(signInFailure !== null)("signed-in demo account", () => {
   let contractId: string | undefined;
   let multipliersId: string | undefined;
+  let multipliersChangedAt: number | undefined;
   let multiplier: string | undefined;
   let runId: string | undefined;
   const open = new Set<string>();
@@ -148,7 +157,7 @@ describe.skipIf(signInFailure !== null)("signed-in demo account", () => {
   test(
     "[TRD-004] Dry run on demo",
     async () => {
-      const before = await openCount(configHome);
+      const before = await openIds(configHome);
       const args = ["trade", "buy", "R_100", "--type", "CALL", "--duration", "5m", "--amount", STAKES.options, "--dry-run", "--output", "json"];
       const label = commandLabel(args);
       const result = await run(args);
@@ -157,7 +166,7 @@ describe.skipIf(signInFailure !== null)("signed-in demo account", () => {
       const record = parseJsonRecord(label, result.stdout);
       check(label, "the record starts with the demo account", isDemoRecord(record));
       check(label, "the record has a numeric ask_price and payout", typeof record.ask_price === "number" && typeof record.payout === "number");
-      check(label, "no contract was bought", (await openCount(configHome)) === before);
+      check(label, "no contract was bought", newIds(before, await openIds(configHome)).length === 0);
     },
     timeoutFor(3),
   );
@@ -275,6 +284,7 @@ describe.skipIf(signInFailure !== null)("signed-in demo account", () => {
       const result = await run(args);
       checkStake(label, result.code, result.stderr);
       checkExit(label, result, 0);
+      multipliersChangedAt = Date.now();
       multipliersId = contractIdIn(result.stdout);
       check(label, "the contract_id is a whole number", multipliersId !== undefined);
       open.add(multipliersId);
@@ -282,34 +292,54 @@ describe.skipIf(signInFailure !== null)("signed-in demo account", () => {
     timeoutFor(2),
   );
 
-  test("[TRD-007] Set take profit", async () => {
-    check("deriv trade update", "a Multipliers contract was bought", multipliersId !== undefined);
-    const args = ["trade", "update", multipliersId, "--take-profit", "3", "--output", "json"];
-    const label = commandLabel(args);
-    const result = await run(args);
-    checkExit(label, result, 0);
-    const record = parseJsonRecord(label, result.stdout);
-    check(
-      label,
-      "the record starts with the demo account and the contract",
-      isDemoRecord(record) && keysStartWith(record, ["account_id", "account_type", "contract_id"]),
-    );
-    check(label, "the record holds take_profit", "take_profit" in record);
-  });
+  test(
+    "[TRD-007] Set take profit",
+    async () => {
+      check("deriv trade update", "a Multipliers contract was bought", multipliersId !== undefined);
+      const args = ["trade", "update", multipliersId, "--take-profit", "3", "--output", "json"];
+      const label = commandLabel(args);
+      await waitSince(multipliersChangedAt, CONTRACT_CHANGE_GAP_MS);
+      let result = await run(args);
+      if (result.code === 1 && contractUpdateTooFrequent(result.stderr)) {
+        await new Promise((resolve) => setTimeout(resolve, TOO_FREQUENT_RETRY_MS));
+        result = await run(args);
+      }
+      checkExit(label, result, 0);
+      multipliersChangedAt = Date.now();
+      const record = parseJsonRecord(label, result.stdout);
+      check(
+        label,
+        "the record starts with the demo account and the contract",
+        isDemoRecord(record) && keysStartWith(record, ["account_id", "account_type", "contract_id"]),
+      );
+      check(label, "the record holds take_profit", "take_profit" in record);
+    },
+    timeoutFor(2, CONTRACT_CHANGE_GAP_MS + TOO_FREQUENT_RETRY_MS),
+  );
 
-  test("[TRD-007] Remove stop loss", async () => {
-    check("deriv trade update", "a Multipliers contract was bought", multipliersId !== undefined);
-    const args = ["trade", "update", multipliersId, "--no-stop-loss", "--output", "json"];
-    const label = commandLabel(args);
-    const result = await run(args);
-    checkExit(label, result, 0);
-    const record = parseJsonRecord(label, result.stdout);
-    check(
-      label,
-      "the record starts with the demo account and the contract",
-      isDemoRecord(record) && keysStartWith(record, ["account_id", "account_type", "contract_id"]),
-    );
-  });
+  test(
+    "[TRD-007] Remove stop loss",
+    async () => {
+      check("deriv trade update", "a Multipliers contract was bought", multipliersId !== undefined);
+      const args = ["trade", "update", multipliersId, "--no-stop-loss", "--output", "json"];
+      const label = commandLabel(args);
+      await waitSince(multipliersChangedAt, CONTRACT_CHANGE_GAP_MS);
+      let result = await run(args);
+      if (result.code === 1 && contractUpdateTooFrequent(result.stderr)) {
+        await new Promise((resolve) => setTimeout(resolve, TOO_FREQUENT_RETRY_MS));
+        result = await run(args);
+      }
+      checkExit(label, result, 0);
+      multipliersChangedAt = Date.now();
+      const record = parseJsonRecord(label, result.stdout);
+      check(
+        label,
+        "the record starts with the demo account and the contract",
+        isDemoRecord(record) && keysStartWith(record, ["account_id", "account_type", "contract_id"]),
+      );
+    },
+    timeoutFor(2, CONTRACT_CHANGE_GAP_MS + TOO_FREQUENT_RETRY_MS),
+  );
 
   test("[TRD-008] History on the demo account", async () => {
     check("deriv trade update", "a Multipliers contract was bought", multipliersId !== undefined);
@@ -372,18 +402,24 @@ describe.skipIf(signInFailure !== null)("signed-in demo account", () => {
       const bought = await run(buyArgs);
       checkStake(buyLabel, bought.code, bought.stderr);
       checkExit(buyLabel, bought, 0);
+      const boughtAt = Date.now();
       const id = contractIdIn(bought.stdout);
       check(buyLabel, "the contract_id is a whole number", id !== undefined);
       open.add(id);
       const args = ["trade", "cancel", id, "--output", "json"];
       const label = commandLabel(args);
-      const result = await run(args);
+      await waitSince(boughtAt, CANCEL_GAP_MS);
+      let result = await run(args);
+      if (result.code === 1 && sameStartSellTime(result.stderr)) {
+        await new Promise((resolve) => setTimeout(resolve, SAME_START_RETRY_MS));
+        result = await run(args);
+      }
       checkExit(label, result, 0);
       open.delete(id);
       const record = parseJsonRecord(label, result.stdout);
       check(label, "the record has sold_for and transaction_id", "sold_for" in record && "transaction_id" in record);
     },
-    timeoutFor(2),
+    timeoutFor(3, CANCEL_GAP_MS + SAME_START_RETRY_MS),
   );
 
   test(

@@ -5,7 +5,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { parse } from "yaml";
-import { LEFTOVERS_HOOK_MS, LOGIN_TIMEOUT_MS, LOGOUT_TIMEOUT_MS, SELLABLE_WAIT_MS, timeoutFor } from "./e2e/signed-in/preconditions.js";
+import {
+  ACCOUNT_LIST_RETRY_MS,
+  CANCEL_GAP_MS,
+  CONTRACT_CHANGE_GAP_MS,
+  LEFTOVERS_HOOK_MS,
+  LOGIN_TIMEOUT_MS,
+  LOGOUT_TIMEOUT_MS,
+  RATE_LIMIT_WAIT_MS,
+  SAME_START_RETRY_MS,
+  SELLABLE_WAIT_MS,
+  timeoutFor,
+  TOO_FREQUENT_RETRY_MS,
+} from "./e2e/signed-in/preconditions.js";
 import { CLI_TIMEOUT_MS } from "./e2e/support/cli.js";
 import { PACKAGE_CHECK_MS } from "./e2e/support/package.js";
 import { SMOKE_SIGNED_IN_TESTS, type E2ESuite } from "./e2e/support/suites.js";
@@ -1031,7 +1043,17 @@ const VITEST_HOOK_TIMEOUT_MS = 10_000;
 const E2E_TEARDOWN_MS = 60_000;
 /** The job's setup before the suites: npm ci, the Playwright install and the build. */
 const E2E_SETUP_MS = 10 * 60_000;
-const NAMED_LIMITS_MS: Record<string, number> = { LEFTOVERS_HOOK_MS, LOGIN_TIMEOUT_MS, SELLABLE_WAIT_MS };
+const NAMED_LIMITS_MS: Record<string, number> = {
+  ACCOUNT_LIST_RETRY_MS,
+  CANCEL_GAP_MS,
+  CONTRACT_CHANGE_GAP_MS,
+  LEFTOVERS_HOOK_MS,
+  LOGIN_TIMEOUT_MS,
+  RATE_LIMIT_WAIT_MS,
+  SAME_START_RETRY_MS,
+  SELLABLE_WAIT_MS,
+  TOO_FREQUENT_RETRY_MS,
+};
 
 /** The time limit `expression`, a test's or hook's last argument, gives: a number, a named limit, or `timeoutFor(...)` of them. */
 function timeLimitMs(expression: string, local: Record<string, number>): number {
@@ -1041,9 +1063,10 @@ function timeLimitMs(expression: string, local: Record<string, number>): number 
     if (named === undefined) throw new Error(`unknown time limit ${text}`);
     return named;
   };
-  const call = /^timeoutFor\(([\w]+)(?:, ([\w]+))?\)$/.exec(expression);
-  if (call) return timeoutFor(value(call[1] as string), call[2] === undefined ? 0 : value(call[2]));
-  return value(expression);
+  const sum = (text: string): number => text.split(" + ").reduce((total, part) => total + value(part), 0);
+  const call = /^timeoutFor\(([\w]+)(?:, ([\w]+(?: \+ [\w]+)*))?\)$/.exec(expression);
+  if (call) return timeoutFor(value(call[1] as string), call[2] === undefined ? 0 : sum(call[2]));
+  return sum(expression);
 }
 
 /** One test or hook in an E2E file: its kind, its name (a test's), and its time limit. */
@@ -1159,7 +1182,7 @@ describe("e2e.yml", () => {
     expect(workflowFiles()).not.toContain("e2e-signed-in.yml");
   });
 
-  test("[E2E-029] The job's time limit", () => {
+  test("[E2E-029] [E2E-036] The job's time limit", () => {
     expect(suiteLimitsMs("regression")).toBeGreaterThan(LOGIN_TIMEOUT_MS + 2 * LEFTOVERS_HOOK_MS);
     expect(suiteLimitsMs("smoke")).toBeGreaterThan(PACKAGE_CHECK_MS + LOGIN_TIMEOUT_MS + LOGOUT_TIMEOUT_MS + E2E_TEARDOWN_MS);
     expect(PACKAGE_CHECK_MS).toBe(2 * CLI_TIMEOUT_MS);

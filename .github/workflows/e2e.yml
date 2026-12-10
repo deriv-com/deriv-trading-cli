@@ -69,7 +69,7 @@ jobs:
     environment: e2e-${{ inputs.environment || 'staging' }}
     needs: user-agent-guard
     # The sum of every hook and test time limit in the run's suite, sign-in and setup (E2E-029).
-    timeout-minutes: ${{ (inputs.test_suite || (github.event_name == 'schedule' && 'regression') || 'smoke') == 'regression' && 155 || 105 }}
+    timeout-minutes: ${{ (inputs.test_suite || (github.event_name == 'schedule' && 'regression') || 'smoke') == 'regression' && 162 || 109 }}
     steps:
       # A package run tests only a published production package with smoke, so any other input fails before anything is installed.
       - id: package-input

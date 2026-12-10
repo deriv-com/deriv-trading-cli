@@ -6,6 +6,7 @@ import {
   check,
   checkExit,
   commandLabel,
+  exitNote,
   lastErrorRecord,
   parseJsonRecord,
   parseJsonRecords,
@@ -218,10 +219,22 @@ export const timeoutFor = (calls: number, extraMs = 0) => calls * CLI_TIMEOUT_MS
 /** The `contract_id` in a buy's stdout, as the digits the API sent. */
 export const contractIdIn = (stdout: string) => /"contract_id":\s*(\d+)/.exec(stdout)?.[1];
 
+/** The longest one `closeContract` pass takes: a `contractState` read, a cancel, the sellable wait and a sell. */
+export const CONTRACT_CLOSE_MS = 3 * CLI_TIMEOUT_MS + SELLABLE_WAIT_MS;
 /** The leftover cleanup's time limit. */
 export const LEFTOVERS_HOOK_MS = 600_000;
-/** A leftover cleanup's budget within `limitMs`: a contract started within it, and the last listing, end within the limit. */
-export const leftoversBudget = (limitMs: number) => limitMs - (2 * CLI_TIMEOUT_MS + SELLABLE_WAIT_MS) - CLI_TIMEOUT_MS - 15_000;
+/** A leftover cleanup's budget within `limitMs`: one close pass started within it, and the final listing, end within the limit. */
+export const leftoversBudget = (limitMs: number) => limitMs - CONTRACT_CLOSE_MS - CLI_TIMEOUT_MS - 15_000;
+
+/** A CLI failure carrying its exit code, so `retryWithBackoff` retries only `ExitCode.Unexpected`. */
+export class CliExitError extends Error {
+  constructor(
+    readonly code: number | null,
+    message = `CLI exited with ${code ?? "null"}`,
+  ) {
+    super(message);
+  }
+}
 
 /** The records `args` prints as JSON, with `extraArgs` (such as an account) added, failing unless it exits 0; numbers under `rawKeys` keep their digits. */
 async function listed(configHome: string, args: string[], extraArgs: string[], rawKeys: readonly string[] = []): Promise<JsonRecord[]> {
@@ -229,6 +242,15 @@ async function listed(configHome: string, args: string[], extraArgs: string[], r
   const label = commandLabel(all);
   const result = await runCli(all, { configHome });
   checkExit(label, result, 0);
+  return parseJsonRecords(label, result.stdout, rawKeys);
+}
+
+/** Like `listed`, but rejects with `CliExitError` on a non-zero exit so cleanup retries only `ExitCode.Unexpected`. */
+async function listRecords(configHome: string, args: string[], extraArgs: string[], rawKeys: readonly string[] = []): Promise<JsonRecord[]> {
+  const all = [...args, ...extraArgs];
+  const label = commandLabel(all);
+  const result = await runCli(all, { configHome });
+  if (result.code !== 0) throw new CliExitError(result.code, `${label}: exits 0${exitNote(result.code)}`);
   return parseJsonRecords(label, result.stdout, rawKeys);
 }
 
@@ -242,8 +264,36 @@ export const runCount = async (configHome: string, extraArgs: string[] = []) => 
 export const openContracts = (configHome: string, extraArgs: string[] = []) =>
   listed(configHome, ["portfolio", "--output", "json"], extraArgs, ["contract_id"]);
 
-/** The number of open contracts `deriv portfolio` prints, with `extraArgs` added. */
-export const openCount = async (configHome: string, extraArgs: string[] = []) => (await openContracts(configHome, extraArgs)).length;
+/** `record.contract_id` as digits when it is a string of digits with no leading zero or a safe positive integer, otherwise `undefined`. */
+function contractIdOf(record: JsonRecord): string | undefined {
+  const value = record.contract_id;
+  if (typeof value === "string") return /^[1-9]\d*$/.test(value) ? value : undefined;
+  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return String(value);
+  return undefined;
+}
+
+/** Each `contract_id` in `records`, failing unless every row holds a valid contract ID. */
+function portfolioContractIds(records: readonly JsonRecord[]): string[] {
+  const ids: string[] = [];
+  for (const record of records) {
+    const id = contractIdOf(record);
+    check("deriv portfolio", "every row has a contract_id", id !== undefined);
+    ids.push(id);
+  }
+  return ids;
+}
+
+/** Each row's `contract_id` as digits, or `null` for a row without a valid one. */
+const rowContractId = (record: JsonRecord): string | null => contractIdOf(record) ?? null;
+
+/** The open contract IDs `deriv portfolio` prints, with `extraArgs` added. */
+export const openIds = async (configHome: string, extraArgs: string[] = []) =>
+  new Set(portfolioContractIds(await openContracts(configHome, extraArgs)));
+
+/** The IDs in `after` that are not in `before`. */
+export function newIds(before: ReadonlySet<string>, after: ReadonlySet<string>): string[] {
+  return [...after].filter((id) => !before.has(id));
+}
 
 export type ContractField = "is_valid_to_sell" | "is_valid_to_cancel" | "limit_order";
 
@@ -301,6 +351,8 @@ export async function waitUntilSellable(
   check("deriv trade sell", `contract became sellable within ${options.timeoutMs / 1000} seconds`, sellable);
 }
 
+export type ContractState = "closed" | "cancellable" | "not-cancellable";
+
 /** What closing what earlier runs left open needs: the runs to stop, the open contract IDs, and how to stop or close one. */
 export interface Leftovers {
   runningRuns: () => Promise<string[]>;
@@ -308,14 +360,29 @@ export interface Leftovers {
   stopRun: (runId: string) => Promise<unknown>;
   /** The run's `status` from a fresh read, `undefined` when the read failed. */
   runStatus: (runId: string) => Promise<unknown>;
-  /** Every open contract on the account, from a fresh read; rejects when it can't be read. */
-  list: () => Promise<string[]>;
+  /** Every open contract on the account, from a fresh read, `null` for a row without a valid contract ID; rejects when it can't be read. */
+  list: () => Promise<(string | null)[]>;
   /** The contracts to try when the first `list` fails; never proof that they closed. */
   fallback?: (() => string[]) | undefined;
-  cancellable: (contractId: string) => Promise<boolean>;
-  cancel: (contractId: string) => Promise<unknown>;
+  /** Whether the contract is closed, in its deal cancellation period, or not cancellable; `undefined` when stdout isn't a JSON object; rejects with `CliExitError` on non-zero exit. */
+  contractState: (contractId: string) => Promise<ContractState | undefined>;
+  /** Cancels the contract and resolves whether the command exited 0. */
+  cancel: (contractId: string) => Promise<boolean>;
   waitUntilSellable: (contractId: string) => Promise<void>;
-  sell: (contractId: string) => Promise<unknown>;
+  /** Sells the contract and resolves whether the command exited 0. */
+  sell: (contractId: string) => Promise<boolean>;
+}
+
+/** How long `closeLeftovers` waits after closing contracts before the final portfolio read. */
+export const SETTLE_MS = 3_000;
+
+/** The most time `runningRuns` or the first `list` in `closeLeftovers` may spend retrying before moving on. */
+export const CLEANUP_LISTING_CAP_MS = 90_000;
+
+/** The valid contract IDs in `listed` and how many rows had none. */
+function splitListed(listed: readonly (string | null)[]): { ids: string[]; invalidRows: number } {
+  const ids = listed.filter((id): id is string => id !== null);
+  return { ids, invalidRows: listed.length - ids.length };
 }
 
 /** Whether the run is stopped: its stop record says `stopped`, or, while the budget lasts, a fresh read does. */
@@ -324,20 +391,92 @@ async function runStopped(leftovers: Leftovers, runId: string, spent: () => bool
   return !spent() && (await leftovers.runStatus(runId).catch(() => undefined)) === "stopped";
 }
 
+/** Retries `attempt` on `ExitCode.Unexpected` while the wait and reserve fit in `remaining()` and, when `capMs` is set, within `capMs`. */
+async function retryWithBackoff<T>(
+  attempt: () => Promise<T>,
+  remaining: () => number,
+  wait: (ms: number) => Promise<void>,
+  {
+    capMs,
+    waits = [ACCOUNT_LIST_RETRY_MS, ...RATE_LIMIT_BACKOFF_MS],
+    reserveMs = CLI_TIMEOUT_MS,
+  }: { capMs?: number; waits?: readonly number[]; reserveMs?: number } = {},
+): Promise<T> {
+  const startedAt = Date.now();
+  for (let index = 0; ; index += 1) {
+    try {
+      return await attempt();
+    } catch (error) {
+      const ms = waits[index];
+      if (
+        !(error instanceof CliExitError && error.code === ExitCode.Unexpected) ||
+        ms === undefined ||
+        remaining() < ms + reserveMs ||
+        (capMs !== undefined && Date.now() - startedAt + ms + CLI_TIMEOUT_MS > capMs)
+      ) {
+        throw error;
+      }
+      await wait(ms);
+    }
+  }
+}
+
+export type CloseOutcome = "closed-now" | "already-closed" | false;
+
+/** Runs one close pass on `id`, retrying an exit-1 `contractState` read once while `CONTRACT_CLOSE_MS` fits, stopping on `"closed"`, and falling back to the other close action. Never throws. */
+export async function closeContract(
+  leftovers: Leftovers,
+  id: string,
+  remaining: () => number,
+  wait: (ms: number) => Promise<void>,
+): Promise<CloseOutcome> {
+  const readState = () =>
+    retryWithBackoff(() => leftovers.contractState(id), remaining, wait, {
+      waits: [ACCOUNT_LIST_RETRY_MS],
+      reserveMs: CONTRACT_CLOSE_MS,
+    }).catch(() => undefined);
+  const tryCancel = async (): Promise<boolean> => {
+    try {
+      return await leftovers.cancel(id);
+    } catch {
+      return false;
+    }
+  };
+  const trySell = async (): Promise<boolean> => {
+    try {
+      await leftovers.waitUntilSellable(id);
+      return await leftovers.sell(id);
+    } catch {
+      return false;
+    }
+  };
+  const state = await readState();
+  if (state === "closed") return "already-closed";
+  const closed = state === "not-cancellable" ? (await trySell()) || (await tryCancel()) : (await tryCancel()) || (await trySell());
+  return closed ? "closed-now" : false;
+}
+
 /**
  * Stops each run listed, then cancels each open contract still in its deal cancellation period and sells the rest once sellable,
- * then reads the whole account again. Starts nothing once `budgetMs` is spent; resolves how many runs stayed unstopped and
- * contracts stayed open (those not tried, every contract the last read shows, or at least 1 when it fails), or `null` when the
- * runs couldn't be listed, after still stopping the `fallbackRuns` and closing the contracts.
+ * retries only failed contracts in a second pass while budget remains, then reads the whole account again. Starts nothing once
+ * `budgetMs` is spent, and starts a retry or settle wait only when it and the attempt after it fit in the time left; resolves how
+ * many runs stayed unstopped and contracts stayed open (those not tried, every contract the last read shows, every row without a
+ * valid contract ID in the listing that had more of them, or at least 1 when the last read fails), or `null` when the runs couldn't
+ * be listed, after still stopping the `fallbackRuns` and closing the contracts.
  */
 export async function closeLeftovers(
   leftovers: Leftovers,
-  { budgetMs, fallbackRuns }: { budgetMs: number; fallbackRuns?: () => string[] },
+  {
+    budgetMs,
+    fallbackRuns,
+    wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  }: { budgetMs: number; fallbackRuns?: () => string[]; wait?: (ms: number) => Promise<void> },
 ): Promise<number | null> {
   const deadline = Date.now() + budgetMs;
-  const spent = () => Date.now() >= deadline;
+  const remaining = () => deadline - Date.now();
+  const spent = () => remaining() <= 0;
   let stillOpen = 0;
-  const runIds = await leftovers.runningRuns().catch(() => null);
+  const runIds = await retryWithBackoff(() => leftovers.runningRuns(), remaining, wait, { capMs: CLEANUP_LISTING_CAP_MS }).catch(() => null);
   const runList = runIds ?? fallbackRuns?.() ?? [];
   for (const [index, runId] of runList.entries()) {
     if (spent()) {
@@ -347,30 +486,51 @@ export async function closeLeftovers(
     if (!(await runStopped(leftovers, runId, spent))) stillOpen += 1;
   }
   const { fallback } = leftovers;
-  const ids = await leftovers.list().catch((error: unknown) => {
-    if (fallback === undefined) throw error;
-    return fallback();
-  });
+  const { ids, invalidRows } = splitListed(
+    await retryWithBackoff(() => leftovers.list(), remaining, wait, { capMs: CLEANUP_LISTING_CAP_MS }).catch((error: unknown) => {
+      if (fallback === undefined) throw error;
+      return fallback();
+    }),
+  );
+  stillOpen += invalidRows;
   const untried = new Set<string>();
+  const confirmedClosed = new Set<string>();
+  const failed: string[] = [];
+  let closedAny = false;
   for (const [index, id] of ids.entries()) {
     if (spent()) {
       for (const each of ids.slice(index)) untried.add(each);
       break;
     }
-    try {
-      if (await leftovers.cancellable(id)) await leftovers.cancel(id);
-      else {
-        await leftovers.waitUntilSellable(id);
-        await leftovers.sell(id);
-      }
-    } catch {
-      // Counted below if it is still open.
+    const outcome = await closeContract(leftovers, id, remaining, wait);
+    if (outcome === "closed-now") closedAny = true;
+    else if (outcome === "already-closed") confirmedClosed.add(id);
+    else if (outcome === false) failed.push(id);
+  }
+  const retryWait = RATE_LIMIT_BACKOFF_MS[0];
+  if (failed.length > 0 && retryWait !== undefined && remaining() >= retryWait + CONTRACT_CLOSE_MS) {
+    await wait(retryWait);
+    for (const id of failed) {
+      if (remaining() < CONTRACT_CLOSE_MS) break;
+      const outcome = await closeContract(leftovers, id, remaining, wait);
+      if (outcome === "closed-now") closedAny = true;
+      else if (outcome === "already-closed") confirmedClosed.add(id);
     }
   }
   stillOpen += untried.size;
-  const open = await leftovers.list().catch(() => null);
+  if (closedAny && remaining() >= SETTLE_MS + CLI_TIMEOUT_MS) await wait(SETTLE_MS);
+  let open = await retryWithBackoff(() => leftovers.list(), remaining, wait)
+    .then(splitListed)
+    .catch(() => null);
+  if (open !== null && open.ids.some((id) => confirmedClosed.has(id)) && remaining() >= SETTLE_MS + CLI_TIMEOUT_MS) {
+    await wait(SETTLE_MS);
+    open = await leftovers
+      .list()
+      .then(splitListed)
+      .catch(() => open);
+  }
   if (open === null) stillOpen = Math.max(stillOpen + ids.length - untried.size, 1);
-  else stillOpen += open.filter((id) => !untried.has(id)).length;
+  else stillOpen += open.ids.filter((id) => !untried.has(id)).length + Math.max(open.invalidRows - invalidRows, 0);
   return runIds === null ? null : stillOpen;
 }
 
@@ -397,7 +557,7 @@ export interface LeftoversOptions {
   /** The run statuses to stop. */
   statuses: readonly string[];
   /** Sells or cancels the contract. */
-  close: (action: "sell" | "cancel", contractId: string) => Promise<unknown>;
+  close: (action: "sell" | "cancel", contractId: string) => Promise<Pick<CliResult, "code">>;
   /** The contract IDs to try when the first `deriv portfolio` listing fails; none by default. */
   fallback?: (() => string[]) | undefined;
 }
@@ -410,17 +570,34 @@ export function runStatusIn(result: Pick<CliResult, "code" | "stdout">): unknown
 /** The cleanup's commands on the account `extraArgs` names (none: the account the CLI picks). */
 export function leftoversOn(configHome: string, extraArgs: string[], { statuses, close, fallback }: LeftoversOptions): Leftovers {
   const sellable = (home: string, id: string) => contractField(home, id, "is_valid_to_sell", extraArgs);
+  const closeAs = async (action: "sell" | "cancel", id: string): Promise<boolean> => {
+    try {
+      return (await close(action, id)).code === 0;
+    } catch {
+      return false;
+    }
+  };
   return {
     runningRuns: async () =>
-      (await runs(configHome, extraArgs)).filter((record) => statuses.includes(String(record.status))).map((record) => String(record.run_id)),
+      (await listRecords(configHome, ["auto", "list", "--output", "json"], extraArgs))
+        .filter((record) => statuses.includes(String(record.status)))
+        .map((record) => String(record.run_id)),
     stopRun: async (id) => runStatusIn(await runCli(["auto", "stop", id, "--output", "json", ...extraArgs], { configHome })),
     runStatus: async (id) => runStatusIn(await runCli(["auto", "get", id, "--output", "json", ...extraArgs], { configHome })),
-    list: async () => (await openContracts(configHome, extraArgs)).map((record) => String(record.contract_id)),
+    list: async () => (await listRecords(configHome, ["portfolio", "--output", "json"], extraArgs, ["contract_id"])).map(rowContractId),
     fallback,
-    cancellable: async (id) => (await contractField(configHome, id, "is_valid_to_cancel", extraArgs)) === 1,
-    cancel: (id) => close("cancel", id),
+    contractState: async (id) => {
+      const args = contractArgs(id, extraArgs);
+      const result = await runCli(args, { configHome });
+      if (result.code !== 0) throw new CliExitError(result.code, `${commandLabel(args)}: exits 0${exitNote(result.code)}`);
+      const record = tryJsonRecord(result.stdout);
+      if (record === undefined) return undefined;
+      if (record.is_sold === 1 || (typeof record.status === "string" && record.status !== "open")) return "closed";
+      return record.is_valid_to_cancel === 1 ? "cancellable" : "not-cancellable";
+    },
+    cancel: (id) => closeAs("cancel", id),
     waitUntilSellable: (id) => waitUntilSellable(configHome, id, SELLABLE_WAIT, sellable),
-    sell: (id) => close("sell", id),
+    sell: (id) => closeAs("sell", id),
   };
 }
 
@@ -433,6 +610,54 @@ export function runEnded(stderr: string): boolean {
   return error !== undefined && error.code === "api_error" && ENDED_RUN_CODES.includes(error.apiCode);
 }
 
+/** How long a cancel refused with `SameStartSellTime` waits before its one retry. */
+export const SAME_START_RETRY_MS = 2_000;
+
+/** The gap kept after a contract's last change before updating it. */
+export const CONTRACT_CHANGE_GAP_MS = 5_000;
+
+/** The gap kept after a buy before cancelling it. */
+export const CANCEL_GAP_MS = 2_000;
+
+/** How long an update refused with `ContractUpdateTooFrequent` waits before its one retry. */
+export const TOO_FREQUENT_RETRY_MS = 10_000;
+
+/** Whether the last line of a failed `deriv trade cancel --output json`'s stderr is the API's `SameStartSellTime` error. */
+export function sameStartSellTime(stderr: string): boolean {
+  const error = lastErrorRecord(stderr);
+  return error !== undefined && error.code === "api_error" && error.apiCode === "SameStartSellTime";
+}
+
+/** Whether the last line of a failed `deriv trade update --output json`'s stderr is the API's `ContractUpdateTooFrequent` error. */
+export function contractUpdateTooFrequent(stderr: string): boolean {
+  const error = lastErrorRecord(stderr);
+  return error !== undefined && error.code === "api_error" && error.apiCode === "ContractUpdateTooFrequent";
+}
+
+/** Waits the remaining part of `gapMs` since `changedAt`, or returns at once when `changedAt` is undefined or the gap has passed. */
+export async function waitSince(
+  changedAt: number | undefined,
+  gapMs: number,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now: () => number = Date.now,
+): Promise<void> {
+  if (changedAt === undefined) return;
+  const remaining = changedAt + gapMs - now();
+  if (remaining > 0) await wait(remaining);
+}
+
+/** Whether the last line of a failed command's stderr is the API's `RateLimit` error. */
+export function rateLimited(stderr: string): boolean {
+  const error = lastErrorRecord(stderr);
+  return error !== undefined && error.code === "api_error" && error.apiCode === "RateLimit";
+}
+
+/** The waits between retries when the API refuses a call with `RateLimit`. */
+export const RATE_LIMIT_BACKOFF_MS: readonly number[] = [15_000, 30_000, 60_000];
+
+/** The total wait across `RATE_LIMIT_BACKOFF_MS`. */
+export const RATE_LIMIT_WAIT_MS = RATE_LIMIT_BACKOFF_MS.reduce((sum, ms) => sum + ms, 0);
+
 /** Fails with `<label>: stopping it again is an ended run's error`, naming a well-formed API code it got, unless `stderr` is the API's error for an ended run. */
 export function checkRunEnded(label: string, stderr: string): void {
   const error = lastErrorRecord(stderr);
@@ -443,15 +668,26 @@ export function checkRunEnded(label: string, stderr: string): void {
 /** How long a transient failure waits before its one retry. */
 export const ACCOUNT_LIST_RETRY_MS = 5_000;
 
-/** Runs `attempt`, and once more after `waitMs` when it exits `ExitCode.Unexpected`, the CLI's code for a rate limit or a failed connection; never for an auth, permission or usage exit. */
+/** Runs `attempt`, backing off across `RATE_LIMIT_BACKOFF_MS` on `RateLimit` and retrying once after `ACCOUNT_LIST_RETRY_MS` on another `ExitCode.Unexpected`; never for an auth, permission or usage exit. */
 export async function runWithRetry(
   attempt: () => Promise<CliResult>,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<CliResult> {
-  const first = await attempt();
-  if (first.code !== ExitCode.Unexpected) return first;
-  await wait(ACCOUNT_LIST_RETRY_MS);
-  return attempt();
+  let rateLimitIndex = 0;
+  let transientRetried = false;
+  for (;;) {
+    const result = await attempt();
+    if (result.code !== ExitCode.Unexpected) return result;
+    if (rateLimited(result.stderr)) {
+      const ms = RATE_LIMIT_BACKOFF_MS[rateLimitIndex++];
+      if (ms === undefined) return result;
+      await wait(ms);
+      continue;
+    }
+    if (transientRetried) return result;
+    transientRetried = true;
+    await wait(ACCOUNT_LIST_RETRY_MS);
+  }
 }
 
 /** Runs `steps`, then `stop`, even when a step fails; a failed stop leaves the run to the final cleanup, which counts it. */
