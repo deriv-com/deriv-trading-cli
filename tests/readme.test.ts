@@ -224,6 +224,12 @@ test("[TRD-027] the trade buy row names no contract types for take profit and st
   expect(row).not.toContain("(Multipliers and Accumulators)");
 });
 
+test("[STK-003] the deriv quote row names --basis stake as the only value", () => {
+  const row = readme.split("\n").find((line) => line.startsWith("| `deriv quote <symbol>` |")) ?? "";
+  expect(row).toContain("`--basis stake` (the only value)");
+  expect(row).not.toContain("(`stake`)");
+});
+
 test("[AUTO-019] the Automated trading section names no contract types for take profit and stop loss", () => {
   const text = section("Automated trading").replace(/\s+/g, " ");
   expect(text).toContain("`--take-profit` and `--stop-loss` apply to each contract");

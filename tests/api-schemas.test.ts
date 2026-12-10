@@ -558,7 +558,7 @@ describe("fieldMessage", () => {
   test.each([
     [{ ...proposal, amount: "ten" }, "`/amount` must be a number."],
     [{ ...proposal, duration: 1.5 }, "`/duration` must be an integer."],
-    [{ ...proposal, basis: "x" }, "`/basis` must be one of: payout, stake."],
+    [{ ...proposal, basis: "x" }, "`/basis` must be one of: stake."],
     [{ ...proposal, contract_type: "X" }, "`/contract_type` must be one of the allowed values."],
     [{ ...proposal, barrier: "tok-SECRET-1" }, "`/barrier` doesn't have the format this call expects."],
     [{ ...proposal, currency: undefined }, "The payload is missing the field `currency`."],
@@ -679,6 +679,49 @@ describe("the pinned release", () => {
     const { tag } = readJson(new URL("release.json", PINNED)) as { tag: string };
     expect(tag).toMatch(TAG);
     expect(compareTags(tag, "production_v20261202_0")).toBeGreaterThanOrEqual(0);
+  });
+
+  test("[STK-001] release.json is production_v20261209_0 or later", () => {
+    const { tag } = readJson(new URL("release.json", PINNED)) as { tag: string };
+    expect(tag).toMatch(TAG);
+    expect(compareTags(tag, "production_v20261209_0")).toBeGreaterThanOrEqual(0);
+  });
+
+  test("[STK-002] the pinned proposal request accepts basis stake and refuses payout", () => {
+    const base = {
+      proposal: 1,
+      amount: 10,
+      contract_type: "CALL",
+      currency: "USD",
+      duration: 5,
+      duration_unit: "t",
+      underlying_symbol: "R_100",
+    };
+    expect(schemaErrors(schemas.json("proposal_request.schema.json"), { ...base, basis: "stake" })).toEqual([]);
+    const errors = schemaErrors(schemas.json("proposal_request.schema.json"), { ...base, basis: "payout" });
+    const error = errors.find((candidate) => candidate.instancePath === "/basis");
+    expect(error).toBeDefined();
+    expect(fieldMessage(error as ErrorObject, "proposal", schemas.knownNames(), "The request")).toBe("`/basis` must be one of: stake.");
+  });
+
+  test("[STK-002] the pinned buy request accepts parameters.basis stake and refuses payout", () => {
+    const base = {
+      buy: "1",
+      price: 10,
+      parameters: {
+        amount: 10,
+        contract_type: "CALL",
+        currency: "USD",
+        duration: 5,
+        duration_unit: "t",
+        underlying_symbol: "R_100",
+      },
+    };
+    expect(schemaErrors(schemas.json("buy_request.schema.json"), { ...base, parameters: { ...base.parameters, basis: "stake" } })).toEqual([]);
+    const errors = schemaErrors(schemas.json("buy_request.schema.json"), { ...base, parameters: { ...base.parameters, basis: "payout" } });
+    const error = errors.find((candidate) => candidate.instancePath === "/parameters/basis");
+    expect(error).toBeDefined();
+    expect(fieldMessage(error as ErrorObject, "buy", schemas.knownNames(), "The request")).toBe("`/parameters/basis` must be one of: stake.");
   });
 
   const autoStartWith = (contractType: string) => ({

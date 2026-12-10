@@ -88,7 +88,7 @@ describe("deriv schema <call>", () => {
         .find((line) => line.startsWith("count "))
         ?.split(/\s{2,}/)
         .slice(0, 3),
-    ).toEqual(["count", "integer", "[Optional] An upper limit on ticks to receive."]);
+    ).toEqual(["count", "integer", "[Optional] An upper limit on ticks to receive. The server may cap this limit an…"]);
     expect(rows.find((line) => line.startsWith("style "))).toMatch(/one of: candles, ticks$/);
     expect(rows.find((line) => line.startsWith("subscribe "))).toMatch(/one of: 1$/);
     expect(rows.find((line) => line.startsWith("granularity "))).toMatch(/\[Optional\] Only applicable/);

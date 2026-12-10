@@ -55,7 +55,7 @@ These commands read Deriv's public Options WebSocket. They need no sign-in.
 | `deriv market times` | Trading times for every symbol | `--date today\|yyyy-mm-dd` (`today`, in UTC) |
 | `deriv market contracts <symbol>` | The contracts available for a symbol | |
 | `deriv auto strategies [<strategy_id>]` | The automated trading strategies, or one strategy's parameters | |
-| `deriv quote <symbol>` | The price of a contract | `--type <type>` and `--amount <amount>` (both required), `--duration <n><unit>` with the unit `t` (ticks), `s`, `m`, `h`, or `d`, `--basis stake\|payout` (`stake`), `--currency <currency>` (`USD`), `--barrier`, `--barrier2`, `--multiplier`, and `--growth-rate <rate>` (Accumulators) |
+| `deriv quote <symbol>` | The price of a contract | `--type <type>` and `--amount <amount>` (both required), `--duration <n><unit>` with the unit `t` (ticks), `s`, `m`, `h`, or `d`, `--basis stake` (the only value), `--currency <currency>` (`USD`), `--barrier`, `--barrier2`, `--multiplier`, and `--growth-rate <rate>` (Accumulators) |
 
 For example:
 

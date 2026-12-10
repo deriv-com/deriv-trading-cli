@@ -194,6 +194,20 @@ describe("deriv quote option checks", () => {
     const result = await quote(["--type", "CALL", "--duration", "5x", "--amount", "10", "--output", "table"]);
     expect(result.stderr).toMatch(/\bt\b.*\bs\b.*\bm\b.*\bh\b.*\bd\b/);
   });
+
+  test("[STK-003] --basis payout is refused before connecting while --basis stake succeeds", async () => {
+    const refused = await quote(["--type", "CALL", "--duration", "5t", "--amount", "10", "--basis", "payout", "--output", "table"]);
+    expect(refused.code).toBe(2);
+    expect(refused.stdout).toBe("");
+    expect(refused.stderr).toContain("--basis");
+    expect(refused.stderr).toContain("Allowed choices are stake.");
+    expect(refused.server.connections).toBe(0);
+
+    await stub?.close();
+    const accepted = await quote(["--type", "CALL", "--duration", "5t", "--amount", "10", "--basis", "stake"]);
+    expect(accepted.code).toBe(0);
+    expect(accepted.sent).toMatchObject({ basis: "stake" });
+  });
 });
 
 describe("deriv quote exact amounts", () => {
