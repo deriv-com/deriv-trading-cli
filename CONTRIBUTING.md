@@ -35,6 +35,25 @@ development. A production build needs `DERIV_CLI_ENV=production`. Without
 `deriv auth login` fails with a message saying so. See the Build environment
 section of the [README](README.md#build-environment).
 
+### Versioning
+
+This project follows [Semantic Versioning](https://semver.org/). Its public
+interface covers commands, flags, required arguments, defaults, exit codes,
+`--output json` and `--output ndjson` field names and types (not the table
+layout), `config.json` keys, environment variables, file locations, and
+real-money safeguards (loosening a safeguard counts as a breaking change).
+
+Mark a breaking change by placing `!` after the Conventional Commit type in the
+pull request title (for example, `feat!:` or `fix(cli)!:`). That `!` in the
+pull request title is the only breaking-change marker.
+
+- **Before `1.0.0`**: a breaking change bumps the minor version, and a feature
+  or fix bumps the patch version. Moving to `1.0.0` is always a deliberate
+  choice.
+- **From `1.0.0` onwards**: a breaking change bumps the major version, a
+  feature (`feat:`) bumps the minor version, and any other change bumps the
+  patch version.
+
 ## Dependencies
 
 Keep dependencies to a minimum. When you change one, refresh
