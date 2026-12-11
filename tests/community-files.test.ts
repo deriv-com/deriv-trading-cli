@@ -170,4 +170,38 @@ test("[PRC-005] the pull request template asks for context, testing and the safe
   expect(checklist).toMatch(/- \[ \] .*checks pass/i);
   expect(checklist).toMatch(/- \[ \] .*no real tokens or account IDs/i);
   expect(checklist).toMatch(/- \[ \] .*real-money safeguards and the output secret guard/i);
+  expect(checklist).toMatch(/- \[ \] .*breaking change.*`!`.*pull request title/i);
+});
+
+test("[PRC-003] CONTRIBUTING.md includes the Versioning subsection at the end of Setting up", () => {
+  const contributing = read("CONTRIBUTING.md");
+  const settingUpStart = contributing.indexOf("\n## Setting up\n");
+  const dependenciesStart = contributing.indexOf("\n## Dependencies\n");
+  expect(settingUpStart).toBeGreaterThan(-1);
+  expect(dependenciesStart).toBeGreaterThan(settingUpStart);
+  const settingUp = contributing.slice(settingUpStart, dependenciesStart);
+  const versioningStart = settingUp.indexOf("\n### Versioning\n");
+  expect(versioningStart).toBeGreaterThan(-1);
+  const versioning = flat(settingUp.slice(versioningStart));
+  for (const term of [
+    "commands",
+    "flags",
+    "required arguments",
+    "defaults",
+    "exit codes",
+    "`--output json`",
+    "`--output ndjson`",
+    "(not the table layout)",
+    "`config.json`",
+    "environment variables",
+    "file locations",
+    "real-money safeguards",
+    "`!`",
+    "pull request title",
+    "only breaking-change marker",
+    "Before `1.0.0`",
+    "From `1.0.0`",
+  ]) {
+    expect(versioning, term).toContain(term);
+  }
 });
