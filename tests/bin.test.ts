@@ -1,8 +1,11 @@
 // Runs the built bin through npx; tests/global-setup.ts builds dist/ first.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { copyForPack, packedPaths } from "./support/pack.js";
+import { snapshot } from "./support/snapshot.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -16,9 +19,39 @@ const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),
   bin: Record<string, string>;
 };
 
+let copy: string;
+let npxEnv: NodeJS.ProcessEnv;
+
+beforeAll(() => {
+  copy = copyForPack();
+  symlinkSync(join(root, "node_modules"), join(copy, "node_modules"), "dir");
+  npxEnv = {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_config_(cache|update_notifier)$/i.test(key))),
+    npm_config_cache: join(copy, ".npm-cache"),
+    npm_config_update_notifier: "false",
+  };
+});
+
+afterAll(() => {
+  if (copy) rmSync(copy, { recursive: true, force: true });
+});
+
 function deriv(...args: string[]): string {
-  return execFileSync("npx", ["--no-install", "deriv", ...args], { cwd: root, encoding: "utf8" });
+  return execFileSync("npx", ["--no-install", "deriv", ...args], { cwd: copy, env: npxEnv, encoding: "utf8" });
 }
+
+test(
+  "[TSI-001] running deriv through npx preserves the shared dist contents and mtimes",
+  () => {
+    const dist = join(root, "dist");
+    const before = snapshot(dist);
+    expect(before).toHaveProperty(["cli.js"]);
+    expect(deriv("--version")).toBe(`${pkg.version}\n`);
+    expect(existsSync(join(copy, ".npm-cache", "_npx"))).toBe(true);
+    expect(snapshot(dist)).toEqual(before);
+  },
+  NPM_LAUNCH_TIMEOUT,
+);
 
 test("[CLE-011] declares the deriv bin", () => {
   expect(pkg.bin.deriv).toBe("dist/cli.js");
@@ -89,7 +122,7 @@ function derivStatus(...args: string[]): { status: number | null; stderr: string
 
 function derivWithInput(input: string, ...args: string[]): { status: number | null; stderr: string } {
   try {
-    execFileSync("npx", ["--no-install", "deriv", ...args], { cwd: root, encoding: "utf8", stdio: "pipe", input });
+    execFileSync("npx", ["--no-install", "deriv", ...args], { cwd: copy, env: npxEnv, encoding: "utf8", stdio: "pipe", input });
     return { status: 0, stderr: "" };
   } catch (error) {
     const { status, stderr } = error as { status: number | null; stderr: string };
@@ -190,11 +223,7 @@ test("[CLE-006] Lock file: the lock file carries the same name and version, and 
 test(
   "[SCH-008] the packed package holds the schema copy",
   () => {
-    const [packed] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: root, encoding: "utf8" })) as {
-      files: { path: string }[];
-    }[];
-    const paths = packed?.files.map((file) => file.path) ?? [];
-    expect(paths).toEqual(
+    expect(packedPaths()).toEqual(
       expect.arrayContaining([
         "schemas/confirmed.json",
         "schemas/deriv-api-v2/release.json",

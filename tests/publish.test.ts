@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
 import { build as buildInto, removeBuilds } from "./support/build.js";
 import { json, startHttpStub, type HttpHandler, type HttpStub } from "./support/http-stub.js";
+import { packedPaths } from "./support/pack.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const PREFLIGHT = join(root, "scripts", "publish-preflight.mjs");
@@ -703,10 +704,7 @@ describe("the production build", { timeout: 60_000 }, () => {
 });
 
 test("[PUB-013] the packed package holds only dist, schemas, package.json, README.md, LICENSE and npm-shrinkwrap.json", () => {
-  const [packed] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: root, encoding: "utf8" })) as {
-    files: { path: string }[];
-  }[];
-  const paths = packed?.files.map((file) => file.path) ?? [];
+  const paths = packedPaths();
   const unexpected = paths.filter(
     (path) => !["package.json", "README.md", "LICENSE", "npm-shrinkwrap.json"].includes(path) && !/^(?:dist|schemas)\//.test(path),
   );
