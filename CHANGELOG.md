@@ -7,11 +7,15 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
 ### Changed
 
 - `deriv quote` and `deriv trade buy` now accept only `--basis stake`, because
   the Deriv API no longer accepts `payout`; `--basis payout` is refused before
   anything is sent.
+- The CLI now needs Node.js 22.24.0, 24.24.0 or 26.15.0 or later, the December
+  2026 security releases. npm warns when you install it on an older Node.js.
 
 ### Fixed
 
@@ -48,5 +52,6 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Output as a table, JSON or one JSON object per line (`--output`), and stable
   exit codes.
 
-[Unreleased]: https://github.com/deriv-com/deriv-trading-cli/compare/production_V20261208_0...HEAD
+[Unreleased]: https://github.com/deriv-com/deriv-trading-cli/compare/production_V20261211_0...HEAD
+[0.2.0]: https://github.com/deriv-com/deriv-trading-cli/releases/tag/production_V20261211_0
 [0.1.0]: https://github.com/deriv-com/deriv-trading-cli/releases/tag/production_V20261208_0
