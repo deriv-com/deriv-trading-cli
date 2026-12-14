@@ -9,6 +9,9 @@ import { readFileSync } from "node:fs";
 import { DEFAULT_CLIENT_IDS } from "./build-config.mjs";
 
 const RELEASE_TAG = /^production_V[0-9]{8}_[0-9]+$/;
+const RELEASE_VERSION = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+// npm's latest may also be a prerelease or carry build metadata.
+const REGISTRY_VERSION = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const id = `${pkg.name}@${pkg.version}`;
@@ -24,6 +27,8 @@ if (typeof pkg.version !== "string") {
   failures.push("package.json has the placeholder version 0.0.0; set the release version in a reviewed pull request.");
 } else if (pkg.version.includes("-")) {
   failures.push(`package.json has the prerelease version ${pkg.version}; publish only release versions.`);
+} else if (!RELEASE_VERSION.test(pkg.version)) {
+  failures.push(`package.json has the version ${pkg.version}, not a plain <major>.<minor>.<patch> release version.`);
 }
 
 const visibility = process.env.REPO_VISIBILITY || "unknown";
@@ -46,18 +51,20 @@ if (view.status === 0) {
 }
 
 // npm publish moves latest, so a version that isn't newer than the current latest would move it back.
-const RELEASE_VERSION = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
-const isNewer = (a, b) => {
-  const [x, y] = [a, b].map((v) => RELEASE_VERSION.exec(v).slice(1).map(Number));
+// A release is newer than a prerelease of the same <major>.<minor>.<patch> (SemVer precedence).
+const isNewer = (release, latest) => {
+  const x = RELEASE_VERSION.exec(release).slice(1, 4).map(Number);
+  const match = REGISTRY_VERSION.exec(latest);
+  const y = match.slice(1, 4).map(Number);
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
-  return false;
+  return match[4] !== undefined;
 };
 if (typeof pkg.version === "string" && RELEASE_VERSION.test(pkg.version)) {
   const latestView = spawnSync("npm", ["view", pkg.name, "dist-tags.latest"], { encoding: "utf8" });
   const latestAnswer = `${latestView.stdout ?? ""}${latestView.stderr ?? ""}`;
   const latest = latestView.status === 0 ? latestView.stdout.trim() : "";
   if (latestView.status === 0 && latest !== "") {
-    if (!RELEASE_VERSION.test(latest)) {
+    if (!REGISTRY_VERSION.test(latest)) {
       failures.push(`Could not compare ${pkg.version} with npm's latest version.`);
     } else if (!isNewer(pkg.version, latest)) {
       failures.push(`${id} is not newer than npm's latest version ${latest}; publish only a newer version.`);

@@ -316,10 +316,18 @@ describe("the publish preflight", { timeout: 30_000 }, () => {
     }
   });
 
-  test("[PUB-003] passes a version newer than npm's latest", async () => {
-    const result = await preflight({ env: { STUB_LATEST: "0.0.9" } });
-    expect(result.status).toBe(0);
-    expect(result.stdout).toEqual([PASSED]);
+  test("[PUB-003] passes a version newer than npm's latest, including a prerelease of the same version on latest", async () => {
+    for (const latest of ["0.0.9", "0.1.0-rc.1", "0.0.9+build.1"]) {
+      const result = await preflight({ env: { STUB_LATEST: latest } });
+      expect(result.status, latest).toBe(0);
+      expect(result.stdout, latest).toEqual([PASSED]);
+    }
+  });
+
+  test("[PUB-003] refuses a version with build metadata, which npm would strip", async () => {
+    const result = await preflight({ pkg: { ...READY_PACKAGE, version: "0.1.0+build.1" } });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("package.json has the version 0.1.0+build.1, not a plain <major>.<minor>.<patch> release version.");
   });
 
   test("[PUB-007] passes the release bot's tag", async () => {

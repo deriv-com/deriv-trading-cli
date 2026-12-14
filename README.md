@@ -1736,6 +1736,8 @@ publishing is bound to `publish.yml` and the `npm` environment, with
 publisher too. The `npm` environment's required reviewers have **Prevent
 self-review** turned on: the reviewer is the only gate before a version is
 public, so someone other than the person who started the release approves it.
+**Allow administrators to bypass configured protection rules** is turned off on
+the `npm` environment, so an administrator can't skip that approval.
 
 Bump `version` in a reviewed pull request before each release, with
 `npm version <version> --no-git-tag-version`, which updates `package.json` and
@@ -1757,7 +1759,8 @@ with one message per item, while any of these is true:
 - `package.json` is `"private": true`, or has no `license` or `repository`.
 - `package.json` has no `version` string.
 - `package.json` has the placeholder version `0.0.0`.
-- `package.json` has a prerelease version, such as `0.1.0-rc.1`.
+- `package.json` has a prerelease version, such as `0.1.0-rc.1`, or any other
+  version that isn't a plain `<major>.<minor>.<patch>`, such as `0.1.0+build.1`.
 - The repository isn't public.
 - There's no production client ID: no build default and no
   `DERIV_CLI_CLIENT_ID` variable on the `npm` environment.
