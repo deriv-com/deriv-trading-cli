@@ -731,6 +731,12 @@ describe("npm publish build guard", { timeout: 60_000 }, () => {
     expect(stderr).toBe("npm publish needs a production build: set DERIV_CLI_ENV=production.\n");
   });
 
+  test("[PUB-011] a staging build during npm stage publish is refused", () => {
+    const { status, stderr } = buildInto("staging", undefined, "stage");
+    expect(status).toBe(1);
+    expect(stderr).toBe("npm publish needs a production build: set DERIV_CLI_ENV=production.\n");
+  });
+
   test("[PUB-011] a production build during npm publish succeeds", () => {
     const { dir, status } = buildInto("production", undefined, "publish");
     expect(status).toBe(0);

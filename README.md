@@ -1724,8 +1724,9 @@ This section is for maintainers. Nothing is published to npm until the
 preflight below passes.
 
 The release bot cuts a `production_V<YYYYMMDD>_<n>` tag and a GitHub Release,
-which starts `.github/workflows/publish.yml`. A reviewer approves each publish
-in the `npm` environment before the job runs. A GitHub pre-release doesn't
+which starts `.github/workflows/publish.yml`. A reviewer approves each run in
+the `npm` environment before the job runs. The job only stages the version on
+npm; a maintainer then publishes it with 2FA, as described below. A GitHub pre-release doesn't
 publish. Promoting a pre-release to a full release doesn't publish it either;
 publish a new release instead. Before the first release, the `npm` environment
 gets a deployment rule that allows only `production_V*` tags, a tag ruleset
@@ -1787,7 +1788,11 @@ public until a maintainer approves it with 2FA:
    `latest` to the version you approve. Approve pending versions in version
    order, and reject (`npm stage reject <stage-id>`) any staged version that
    is older than the current `latest`.
-3. Run `npm stage approve <stage-id>`. The package holds only
+3. Run `npm stage approve <stage-id>`.
+
+The preflight's `npm view` doesn't see a staged version, but npm refuses to
+stage a version that is already staged. To run a release again for the same
+version, first reject its old stage. The package holds only
 `dist/`, `schemas/`, `npm-shrinkwrap.json`, `package.json`, `README.md`, and
 `LICENSE`. `npm-shrinkwrap.json` pins dependency versions
 only for installs with npm; other package managers ignore it.

@@ -3,7 +3,8 @@ name: Publish to npm
 # Publishes @deriv-com/trading-cli to npm when the release bot publishes a
 # GitHub Release for a production_V<YYYYMMDD>_<n> tag; a GitHub pre-release
 # never runs the job. The job runs in the `npm` environment, so a required
-# reviewer approves each publish first.
+# reviewer approves each run first. The run only stages the version; a
+# maintainer then publishes it on npm with 2FA.
 # scripts/publish-preflight.mjs runs before anything is installed or built and
 # refuses to publish, with one message per missing item, while package.json is
 # private or has no license or repository, the version is the placeholder
