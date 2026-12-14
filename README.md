@@ -1734,8 +1734,12 @@ checks (`verify` on every Node version, and `secrets-scan`), and npm trusted
 publishing is bound to `publish.yml` and the `npm` environment, with
 **Allow `npm publish`** turned on. Turn this setting on for the existing trusted
 publisher too. The `npm` environment's required reviewers have **Prevent
-self-review** turned on: the reviewer is the only gate before a version is
-public, so someone other than the person who started the release approves it.
+self-review** turned on, which blocks only the user who started the run. The
+release bot publishes the Release, so that doesn't stop the maintainer who asked
+for the release from approving it: a reviewer approves only a release someone
+else asked for. The reviewer approves before the preflight runs, and the
+approval screen doesn't show the version, so the reviewer first checks the
+release tag and the `version` in `package.json` at that tag.
 **Allow administrators to bypass configured protection rules** is turned off on
 the `npm` environment, so an administrator can't skip that approval.
 
