@@ -20,7 +20,9 @@ name: Publish to npm
 # publisher on npm names this workflow and the `npm` environment, and allows
 # only `npm stage publish`, so the job stages the version and a maintainer
 # then approves it on npm with 2FA (`npm stage approve <stage-id>`).
-# The logs and summary hold only the package name, version and tag.
+# The summary holds only the package name, version and tag. The staging
+# step's log also holds the stage ID, which the approver matches before
+# approving.
 on:
   release:
     types: [published]

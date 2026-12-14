@@ -1585,6 +1585,9 @@ describe("the publish workflow", () => {
     expect(publishes).toHaveLength(1);
     expect(publishes[0]!.run).toBe("npm stage publish --provenance --access public --ignore-scripts");
     expect(publishes[0]!.env).toBeUndefined();
+    for (const env of [workflow().env, job().env]) {
+      expect(Object.keys(env ?? {})).not.toContainEqual(expect.stringMatching(/NODE_AUTH_TOKEN|NPM_TOKEN|NPM_CONFIG_.*AUTH/i));
+    }
     expect(job().permissions).toMatchObject({ "id-token": "write" });
     expect(job().environment).toBe("npm");
   });

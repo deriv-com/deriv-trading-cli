@@ -1776,8 +1776,18 @@ It then installs with `npm ci --ignore-scripts`, builds with
 tag to the job summary. The job gets its npm rights from trusted publishing
 (OIDC) only: the trusted publisher on npm names `publish.yml` and the `npm`
 environment, and allows only `npm stage publish`. A staged version isn't
-public until a maintainer approves it with 2FA (`npm stage list`, then
-`npm stage approve <stage-id>`). The package holds only
+public until a maintainer approves it with 2FA:
+
+1. Run `npm stage list` and find the stage ID that the staging step of the
+   successful `publish.yml` run printed. A maintainer can also stage from
+   their own machine, so approve only a stage ID that the workflow run
+   printed.
+2. Run `npm view @deriv-com/trading-cli dist-tags` to see the current
+   `latest`. Each version is staged with the `latest` tag, and npm sets
+   `latest` to the version you approve. Approve pending versions in version
+   order, and reject (`npm stage reject <stage-id>`) any staged version that
+   is older than the current `latest`.
+3. Run `npm stage approve <stage-id>`. The package holds only
 `dist/`, `schemas/`, `npm-shrinkwrap.json`, `package.json`, `README.md`, and
 `LICENSE`. `npm-shrinkwrap.json` pins dependency versions
 only for installs with npm; other package managers ignore it.
@@ -1789,7 +1799,7 @@ version), `--ignore-scripts` skips the hook and the guard. npm 10 (Node 22)
 still runs `prepare`, which rebuilds `dist`, and during `npm publish` the build
 guard still applies. Publishing a packed tarball (`npm publish <tarball>`) runs
 no scripts. Set the package on npm to require 2FA and disallow tokens, so
-only `publish.yml` can stage it and only a maintainer with 2FA can publish it. `npm publish --dry-run`
+nothing is published without a maintainer's 2FA. `npm publish --dry-run`
 runs the preflight too, so on npm 11 build first with
 `DERIV_CLI_ENV=production npm run build`, then run
 `npm pack --dry-run --ignore-scripts` to preview the package.
