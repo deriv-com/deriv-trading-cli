@@ -19,7 +19,7 @@ name: Publish to npm
 # Rights come from npm trusted publishing (OIDC) only, with no token. The
 # trusted publisher on npm names this workflow and the `npm` environment, and
 # allows `npm publish`.
-# The logs and summary hold only the package name, version and tag.
+# The summary holds only the package name, version and tag.
 on:
   release:
     types: [published]

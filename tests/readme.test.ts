@@ -486,6 +486,7 @@ test("[PUB-014] Releasing tells maintainers how a release is made", () => {
     "`npm publish --provenance`",
     "Allow `npm publish`",
     "no token",
+    "`npm stage reject <stage-id>`",
     "`origin/master`",
     "ruleset for `master`",
     "`secrets-scan`",

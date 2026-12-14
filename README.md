@@ -1774,7 +1774,12 @@ It then installs with `npm ci --ignore-scripts`, builds with
 `DERIV_CLI_CLIENT_ID`, checks the build for staging hosts with
 `scripts/check-dist.mjs`, publishes with `npm publish --provenance`, and
 writes the package name, version, and tag to the job summary. The job gets its
-npm rights from trusted publishing (OIDC) only, with no token. The package holds only
+npm rights from trusted publishing (OIDC) only, with no token. A version
+that is still staged on npm (from `npm stage publish`) blocks `npm publish` of
+the same version, and the preflight's `npm view` doesn't see it. Run
+`npm stage list @deriv-com/trading-cli` with the `.nvmrc` Node, then approve
+the stage (`npm stage approve <stage-id>`) or reject it
+(`npm stage reject <stage-id>`) before you publish the release again. The package holds only
 `dist/`, `schemas/`, `npm-shrinkwrap.json`, `package.json`, `README.md`, and
 `LICENSE`. `npm-shrinkwrap.json` pins dependency versions
 only for installs with npm; other package managers ignore it.
