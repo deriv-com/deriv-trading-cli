@@ -11,7 +11,8 @@ if (!Object.hasOwn(HOSTS, env)) {
   process.stderr.write(`DERIV_CLI_ENV must be "production" or "staging" (got "${env}").\n`);
   process.exit(1);
 }
-if (process.env.npm_command === "publish" && env !== "production") {
+// npm stage publish runs lifecycle scripts with npm_command "stage".
+if ((process.env.npm_command === "publish" || process.env.npm_command === "stage") && env !== "production") {
   process.stderr.write("npm publish needs a production build: set DERIV_CLI_ENV=production.\n");
   process.exit(1);
 }
