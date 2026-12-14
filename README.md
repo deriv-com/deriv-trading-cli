@@ -1777,7 +1777,9 @@ It then installs with `npm ci --ignore-scripts`, builds with
 tag to the job summary. The job gets its npm rights from trusted publishing
 (OIDC) only: the trusted publisher on npm names `publish.yml` and the `npm`
 environment, and allows only `npm stage publish`. A staged version isn't
-public until a maintainer approves it with 2FA:
+public until a maintainer approves it with 2FA. Use the `.nvmrc` Node
+(24.24.0, with npm 11.21.3): the npm that ships with Node 22 has no
+`npm stage` command.
 
 1. Run `npm stage list` and find the stage ID that the staging step of the
    successful `publish.yml` run printed. A maintainer can also stage from
