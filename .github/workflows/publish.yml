@@ -8,17 +8,20 @@ name: Publish to npm
 # refuses to publish, with one message per missing item, while package.json is
 # private or has no license or repository, the version is the placeholder
 # 0.0.0 or a prerelease version, the repo isn't public, there's no production
-# client ID, the version is already on npm, the tag isn't a production tag,
+# client ID, the version is already on npm or isn't newer than npm's
+# `latest`, the tag isn't a production tag,
 # the release commit isn't on `origin/master` (the checkout fetches the full
 # history for that), or the release commit's `ci.yml` push run hasn't completed
 # with success (`actions: read` and `github.token` let it ask the GitHub API).
 # `npm ci --ignore-scripts` installs without running any dependency's install
 # script or `prepare` while the job can request an npm OIDC token. The
 # production build follows it and scripts/check-dist.mjs checks the result.
-# `npm publish --ignore-scripts` stops `prepare` from rebuilding for staging.
+# `npm publish --ignore-scripts` stops `prepare` from rebuilding `dist`
+# during publish.
 # Rights come from npm trusted publishing (OIDC) only, with no token. The
 # trusted publisher on npm names this workflow and the `npm` environment, and
-# allows `npm publish`.
+# allows `npm publish`. OIDC needs npm 11.5.1 or later, which the `.nvmrc`
+# Node has.
 # The summary holds only the package name, version and tag.
 on:
   release:

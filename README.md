@@ -1732,7 +1732,10 @@ gets a deployment rule that allows only `production_V*` tags, a tag ruleset
 protects those tags, a ruleset for `master` requires a reviewed pull request and the CI
 checks (`verify` on every Node version, and `secrets-scan`), and npm trusted
 publishing is bound to `publish.yml` and the `npm` environment, with
-**Allow `npm publish`** turned on.
+**Allow `npm publish`** turned on. Turn this setting on for the existing trusted
+publisher too. The `npm` environment's required reviewers have **Prevent
+self-review** turned on: the reviewer is the only gate before a version is
+public, so someone other than the person who started the release approves it.
 
 Bump `version` in a reviewed pull request before each release, with
 `npm version <version> --no-git-tag-version`, which updates `package.json` and
@@ -1758,7 +1761,8 @@ with one message per item, while any of these is true:
 - The repository isn't public.
 - There's no production client ID: no build default and no
   `DERIV_CLI_CLIENT_ID` variable on the `npm` environment.
-- The version is already on npm.
+- The version is already on npm, or isn't newer than npm's `latest`, so a
+  release never moves `latest` back to an older version.
 - The tag isn't a `production_V<YYYYMMDD>_<n>` tag.
 - The release commit isn't on `origin/master`, or the checkout is shallow so
   that can't be checked. The job checks out the full history for this check.
@@ -1774,12 +1778,15 @@ It then installs with `npm ci --ignore-scripts`, builds with
 `DERIV_CLI_CLIENT_ID`, checks the build for staging hosts with
 `scripts/check-dist.mjs`, publishes with `npm publish --provenance`, and
 writes the package name, version, and tag to the job summary. The job gets its
-npm rights from trusted publishing (OIDC) only, with no token. A version
+npm rights from trusted publishing (OIDC) only, with no token. OIDC needs npm
+11.5.1 or later, which the `.nvmrc` Node (24.24.0, with npm 11.21.3) has. A version
 that is still staged on npm (from `npm stage publish`) blocks `npm publish` of
 the same version, and the preflight's `npm view` doesn't see it. Run
-`npm stage list @deriv-com/trading-cli` with the `.nvmrc` Node, then approve
-the stage (`npm stage approve <stage-id>`) or reject it
-(`npm stage reject <stage-id>`) before you publish the release again. The package holds only
+`npm stage list @deriv-com/trading-cli` with the `.nvmrc` Node, reject the
+stage for that version (`npm stage reject <stage-id>`), then publish the release
+again. Don't approve a stage to recover: the retry then finds the version on
+npm and stops, the stage may not come from CI, and an older stage would move
+`latest` back. The package holds only
 `dist/`, `schemas/`, `npm-shrinkwrap.json`, `package.json`, `README.md`, and
 `LICENSE`. `npm-shrinkwrap.json` pins dependency versions
 only for installs with npm; other package managers ignore it.

@@ -1,6 +1,6 @@
 // Refuses an npm publish until every release prerequisite is in place: a public, licensed, non-private package
 // with a release version (not the placeholder 0.0.0 or a prerelease version) in a public repo, a production client ID,
-// a version not yet on npm, a production_V<YYYYMMDD>_<n> tag, a release commit on origin/master and a completed,
+// a version not yet on npm and newer than npm's latest, a production_V<YYYYMMDD>_<n> tag, a release commit on origin/master and a completed,
 // successful push run of the CI workflow (.github/workflows/ci.yml) on it, which must be the commit GITHUB_SHA names.
 // Run from the package root by .github/workflows/publish.yml with RELEASE_TAG, REPO_VISIBILITY, DERIV_CLI_CLIENT_ID,
 // GITHUB_TOKEN, GITHUB_SHA and GITHUB_REPOSITORY set: node scripts/publish-preflight.mjs
@@ -43,6 +43,29 @@ if (view.status === 0) {
 } else if (!answer.includes("E404")) {
   const outcome = view.status === null ? "did not run" : `exited ${view.status}`;
   failures.push(`Could not ask npm whether ${id} is published (npm view ${outcome}).`);
+}
+
+// npm publish moves latest, so a version that isn't newer than the current latest would move it back.
+const RELEASE_VERSION = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+const isNewer = (a, b) => {
+  const [x, y] = [a, b].map((v) => RELEASE_VERSION.exec(v).slice(1).map(Number));
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+};
+if (typeof pkg.version === "string" && RELEASE_VERSION.test(pkg.version)) {
+  const latestView = spawnSync("npm", ["view", pkg.name, "dist-tags.latest"], { encoding: "utf8" });
+  const latestAnswer = `${latestView.stdout ?? ""}${latestView.stderr ?? ""}`;
+  const latest = latestView.status === 0 ? latestView.stdout.trim() : "";
+  if (latestView.status === 0 && latest !== "") {
+    if (!RELEASE_VERSION.test(latest)) {
+      failures.push(`Could not compare ${pkg.version} with npm's latest version.`);
+    } else if (!isNewer(pkg.version, latest)) {
+      failures.push(`${id} is not newer than npm's latest version ${latest}; publish only a newer version.`);
+    }
+  } else if (latestView.status !== 0 && !latestAnswer.includes("E404")) {
+    const outcome = latestView.status === null ? "did not run" : `exited ${latestView.status}`;
+    failures.push(`Could not ask npm for the latest version of ${pkg.name} (npm view ${outcome}).`);
+  }
 }
 
 if (!RELEASE_TAG.test(tag)) failures.push(`The release tag "${tag}" is not a production_V<YYYYMMDD>_<n> tag.`);

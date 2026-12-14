@@ -33,9 +33,13 @@ const tempDir = (prefix: string): string => {
   return dir;
 };
 
-// Answers only `npm view @deriv-com/trading-cli@<version> version`, as STUB_NPM says.
+// Answers `npm view @deriv-com/trading-cli@<version> version`, as STUB_NPM says, and
+// `npm view @deriv-com/trading-cli dist-tags.latest` with STUB_LATEST (E404 when unset, as for a new package).
 const STUB_NPM = `#!/bin/sh
 case "$*" in
+  "view @deriv-com/trading-cli dist-tags.latest")
+    if [ -n "$STUB_LATEST" ]; then echo "$STUB_LATEST"; exit 0; fi
+    echo "npm error code E404" >&2; exit 1 ;;
   "view @deriv-com/trading-cli@"*" version") ;;
   *) echo "unexpected npm call: $*" >&2; exit 2 ;;
 esac
@@ -300,6 +304,22 @@ describe("the publish preflight", { timeout: 30_000 }, () => {
     expect(result.stderr).toEqual([NPM_FAILED]);
     expect(result.stderr.join("\n")).not.toContain("ENOTFOUND");
     expect(result.stdout.join("\n")).not.toContain("ENOTFOUND");
+  });
+
+  test("[PUB-003] refuses a version that isn't newer than npm's latest, so latest never moves back", async () => {
+    for (const latest of ["0.1.0", "0.2.0", "1.0.0"]) {
+      const result = await preflight({ env: { STUB_LATEST: latest } });
+      expect(result.status, latest).toBe(1);
+      expect(result.stderr, latest).toEqual([
+        `@deriv-com/trading-cli@0.1.0 is not newer than npm's latest version ${latest}; publish only a newer version.`,
+      ]);
+    }
+  });
+
+  test("[PUB-003] passes a version newer than npm's latest", async () => {
+    const result = await preflight({ env: { STUB_LATEST: "0.0.9" } });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toEqual([PASSED]);
   });
 
   test("[PUB-007] passes the release bot's tag", async () => {
