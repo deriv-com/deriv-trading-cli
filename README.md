@@ -1726,22 +1726,20 @@ preflight below passes.
 The release bot cuts a `production_V<YYYYMMDD>_<n>` tag and a GitHub Release,
 which starts `.github/workflows/publish.yml`. A reviewer approves each run in
 the `npm` environment before the job runs, and the job then publishes to npm.
-A GitHub pre-release doesn't publish. Promoting a pre-release to a full release doesn't publish it either;
-publish a new release instead. Before the first release, the `npm` environment
-gets a deployment rule that allows only `production_V*` tags, a tag ruleset
-protects those tags, a ruleset for `master` requires a reviewed pull request and the CI
-checks (`verify` on every Node version, and `secrets-scan`), and npm trusted
-publishing is bound to `publish.yml` and the `npm` environment, with
-**Allow `npm publish`** turned on. Turn this setting on for the existing trusted
-publisher too. The `npm` environment's required reviewers have **Prevent
-self-review** turned on, which blocks only the user who started the run. The
-release bot publishes the Release, so that doesn't stop the maintainer who asked
-for the release from approving it: a reviewer approves only a release someone
-else asked for. The reviewer approves before the preflight runs, and the
-approval screen doesn't show the version, so the reviewer first checks the
-release tag and the `version` in `package.json` at that tag.
-**Allow administrators to bypass configured protection rules** is turned off on
-the `npm` environment, so an administrator can't skip that approval.
+A GitHub pre-release doesn't publish. Promoting it to a full release doesn't
+publish it either. Publish a new release instead. Before the first release, the
+`npm` environment gets a deployment rule that allows only `production_V*`
+tags, a tag ruleset protects those tags, a ruleset for `master` requires a
+reviewed pull request and the CI checks (`verify` on every Node version, and
+`secrets-scan`), and npm trusted publishing is bound to `publish.yml` and the
+`npm` environment, with **Allow `npm publish`** turned on. Turn this setting
+on for the existing trusted publisher too. Keep **Prevent self-review** off on the `npm` environment so a
+required reviewer can start and approve the same run. The reviewer approves
+before the preflight runs, and the approval screen doesn't show the version,
+so the reviewer first checks the release tag and the `version` in `package.json`
+at that tag.
+Turn off **Allow administrators to bypass configured protection rules** on
+the `npm` environment so an administrator can't skip that approval.
 
 Bump `version` in a reviewed pull request before each release, with
 `npm version <version> --no-git-tag-version`, which updates `package.json` and
@@ -1790,14 +1788,14 @@ npm rights from trusted publishing (OIDC) only, with no token. OIDC needs npm
 that is still staged on npm (from `npm stage publish`) blocks `npm publish` of
 the same version, and the preflight's `npm view` doesn't see it. Run
 `npm stage list @deriv-com/trading-cli` with the `.nvmrc` Node, reject the
-stage for that version (`npm stage reject <stage-id>`), then publish the release
-again. Don't approve a stage to recover: the retry then finds the version on
-npm and stops, the stage may not come from CI, and an older stage would move
-`latest` back. Releases no longer use stages, so reject every stage that
-`npm stage list` shows, and never approve one. The package holds only
-`dist/`, `schemas/`, `npm-shrinkwrap.json`, `package.json`, `README.md`, and
-`LICENSE`. `npm-shrinkwrap.json` pins dependency versions
-only for installs with npm; other package managers ignore it.
+stage for that version (`npm stage reject <stage-id>`), then re-run the failed
+`publish.yml` run for the same tag. Don't approve a stage to recover: the
+retry then finds the version on npm and stops, the stage may not come from CI,
+and an older stage would move `latest` back. Releases no longer use stages, so
+reject every stage that `npm stage list @deriv-com/trading-cli` shows, and never
+approve one. The package holds only `dist/`, `schemas/`, `npm-shrinkwrap.json`,
+`package.json`, `README.md`, and `LICENSE`. `npm-shrinkwrap.json` pins dependency
+versions only for installs with npm; other package managers ignore it.
 
 A local `npm publish` runs the preflight through `prepublishOnly`, which
 refuses unless the release variables are set, and the build refuses anything but

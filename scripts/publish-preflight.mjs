@@ -50,7 +50,8 @@ if (view.status === 0) {
   failures.push(`Could not ask npm whether ${id} is published (npm view ${outcome}).`);
 }
 
-// npm publish moves latest, so a version that isn't newer than the current latest would move it back.
+// npm 11.21.3 rejects implicit latest for a version below the highest published release.
+// This check fails before the CI build and also protects local publishes with npm 10 (Node 22).
 // A release is newer than a prerelease of the same <major>.<minor>.<patch> (SemVer precedence).
 const isNewer = (release, latest) => {
   const x = RELEASE_VERSION.exec(release).slice(1, 4).map(Number);
