@@ -153,7 +153,7 @@ const SECRET_ALLOWLIST: Record<string, string[]> = {
   "ci.yml": [],
   [DRIFT]: [],
   [E2E]: ["E2E_STAGING_EMAIL", "E2E_STAGING_PASSWORD", "E2E_PRODUCTION_EMAIL", "E2E_PRODUCTION_PASSWORD", "E2E_USER_AGENT"],
-  [PUBLISH]: ["NPM_TOKEN"],
+  [PUBLISH]: [],
 };
 const TRACING =
   /\b(?:set|sh|bash|zsh|dash)\b[^\n]*?\s(?:-[A-Za-z]*[xv]|-[A-Za-z]*o\s+(['"]?)(?:xtrace|verbose)\b\1|--(?:verbose|xtrace)\b)|\bSHELLOPTS\b[^\n]*xtrace|\bshopt\b(?=[^\n]*\s-[A-Za-z]*o)(?=[^\n]*\s-[A-Za-z]*s)[^\n]*\bxtrace\b|ACTIONS_(?:STEP|RUNNER)_DEBUG/;
@@ -284,10 +284,10 @@ describe("[PRS-001] the secret allowlist", () => {
       "  publish:",
       "    uses: o/r/.github/workflows/w.yml@x",
       "    secrets:",
-      "      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}",
+      "      E2E_USER_AGENT: ${{ secrets.E2E_USER_AGENT }}",
       "",
     ].join("\n");
-    expect(unlistedSecrets(PUBLISH, text)).toEqual([]);
+    expect(unlistedSecrets(E2E, text)).toEqual([]);
   });
 
   test("[PRS-001] allows the word secrets outside an expression", () => {
@@ -1481,7 +1481,7 @@ describe("the publish workflow", () => {
   const INSTALL = runIs("npm ci --ignore-scripts");
   const BUILD = runIs("npm run build");
   const CHECK_DIST = runIs("node scripts/check-dist.mjs");
-  const PUBLISH_STEP = (step: Step) => /\bnpm\s+publish\b/.test(step.run ?? "");
+  const PUBLISH_STEP = (step: Step) => /\bnpm\s+(?:stage\s+)?publish\b/.test(step.run ?? "");
   const ciUses = (action: string) => (load("ci.yml").jobs.verify!.steps ?? []).find((step) => step.uses?.startsWith(`${action}@`))!.uses;
 
   /** Whether a workflow's on: is exactly a release of type published. */
@@ -1580,11 +1580,13 @@ describe("the publish workflow", () => {
     expect(check).toBeLessThan(index(PUBLISH_STEP));
   });
 
-  test("[PUB-011] publishes once, with provenance and no lifecycle scripts, given only NPM_TOKEN", () => {
+  test("[PUB-011] stages once, with provenance and no lifecycle scripts, with trusted publishing and no token", () => {
     const publishes = steps().filter(PUBLISH_STEP);
     expect(publishes).toHaveLength(1);
-    expect(publishes[0]!.run).toBe("npm publish --provenance --access public --ignore-scripts");
-    expect(publishes[0]!.env).toEqual({ NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" });
+    expect(publishes[0]!.run).toBe("npm stage publish --provenance --access public --ignore-scripts");
+    expect(publishes[0]!.env).toBeUndefined();
+    expect(job().permissions).toMatchObject({ "id-token": "write" });
+    expect(job().environment).toBe("npm");
   });
 
   test("[PUB-011] sets up Node from .nvmrc for the npm registry, with the CI pin", () => {
