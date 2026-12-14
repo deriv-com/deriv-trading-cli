@@ -41,7 +41,7 @@ if (!process.env.DERIV_CLI_CLIENT_ID && !DEFAULT_CLIENT_IDS.production) {
 }
 
 // npm's own output is never echoed; an E404 or an empty answer means the version isn't published.
-const view = spawnSync("npm", ["view", id, "version"], { encoding: "utf8" });
+const view = spawnSync("npm", ["view", id, "version", "--no-json"], { encoding: "utf8" });
 const answer = `${view.stdout ?? ""}${view.stderr ?? ""}`;
 if (view.status === 0) {
   if (view.stdout.trim() !== "") failures.push(`${id} is already on npm; bump "version" in a reviewed pull request.`);
@@ -61,7 +61,7 @@ const isNewer = (release, latest) => {
   return match[4] !== undefined;
 };
 if (typeof pkg.version === "string" && RELEASE_VERSION.test(pkg.version)) {
-  const latestView = spawnSync("npm", ["view", pkg.name, "dist-tags.latest"], { encoding: "utf8" });
+  const latestView = spawnSync("npm", ["view", pkg.name, "dist-tags.latest", "--no-json"], { encoding: "utf8" });
   const latestAnswer = `${latestView.stdout ?? ""}${latestView.stderr ?? ""}`;
   const latest = latestView.status === 0 ? latestView.stdout.trim() : "";
   if (latestView.status === 0 && latest !== "") {

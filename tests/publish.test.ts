@@ -37,10 +37,15 @@ const tempDir = (prefix: string): string => {
 // `npm view @deriv-com/trading-cli dist-tags.latest` with STUB_LATEST (E404 when unset, as for a new package).
 const STUB_NPM = `#!/bin/sh
 case "$*" in
-  "view @deriv-com/trading-cli dist-tags.latest")
-    if [ -n "$STUB_LATEST" ]; then echo "$STUB_LATEST"; exit 0; fi
-    echo "npm error code E404" >&2; exit 1 ;;
-  "view @deriv-com/trading-cli@"*" version") ;;
+  "view @deriv-com/trading-cli dist-tags.latest"|"view @deriv-com/trading-cli dist-tags.latest --no-json")
+    if [ -z "$STUB_LATEST" ]; then echo "npm error code E404" >&2; exit 1; fi
+    if [ "$npm_config_json" = true ] && [ "$4" != "--no-json" ]; then
+      printf '"%s"\\n' "$STUB_LATEST"
+    else
+      echo "$STUB_LATEST"
+    fi
+    exit 0 ;;
+  "view @deriv-com/trading-cli@"*" version --no-json") ;;
   *) echo "unexpected npm call: $*" >&2; exit 2 ;;
 esac
 case "$STUB_NPM" in
@@ -322,6 +327,12 @@ describe("the publish preflight", { timeout: 30_000 }, () => {
       expect(result.status, latest).toBe(0);
       expect(result.stdout, latest).toEqual([PASSED]);
     }
+  });
+
+  test.skipIf(process.platform === "win32")("[PUB-003] reads npm latest as plain text with npm JSON output enabled", async () => {
+    const result = await preflight({ env: { STUB_LATEST: "0.0.9", npm_config_json: "true" } });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toEqual([PASSED]);
   });
 
   test("[PUB-003] refuses a version with build metadata, which npm would strip", async () => {

@@ -1788,10 +1788,13 @@ npm rights from trusted publishing (OIDC) only, with no token. OIDC needs npm
 that is still staged on npm (from `npm stage publish`) blocks `npm publish` of
 the same version, and the preflight's `npm view` doesn't see it. Run
 `npm stage list @deriv-com/trading-cli` with the `.nvmrc` Node, reject the
-stage for that version (`npm stage reject <stage-id>`), then re-run the failed
-`publish.yml` run for the same tag. Don't approve a stage to recover: the
-retry then finds the version on npm and stops, the stage may not come from CI,
-and an older stage would move `latest` back. Releases no longer use stages, so
+stage for that version (`npm stage reject <stage-id>`). If the failed run used
+`npm publish`, re-run `publish.yml` for the same tag. If it used
+`npm stage publish`, create a new production tag and GitHub Release from a
+commit on `master` with the direct-publish workflow. A rerun uses the original
+workflow and would stage the version again. Don't approve a stage to recover:
+the retry then finds the version on npm and stops, the stage may not come from
+CI, and an older stage would move `latest` back. Releases no longer use stages, so
 reject every stage that `npm stage list @deriv-com/trading-cli` shows, and never
 approve one. The package holds only `dist/`, `schemas/`, `npm-shrinkwrap.json`,
 `package.json`, `README.md`, and `LICENSE`. `npm-shrinkwrap.json` pins dependency
