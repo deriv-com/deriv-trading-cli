@@ -1580,10 +1580,10 @@ describe("the publish workflow", () => {
     expect(check).toBeLessThan(index(PUBLISH_STEP));
   });
 
-  test("[PUB-011] stages once, with provenance and no lifecycle scripts, with trusted publishing and no token", () => {
+  test("[PUB-011] publishes once, with provenance and no lifecycle scripts, with trusted publishing and no token", () => {
     const publishes = steps().filter(PUBLISH_STEP);
     expect(publishes).toHaveLength(1);
-    expect(publishes[0]!.run).toBe("npm stage publish --provenance --access public --ignore-scripts");
+    expect(publishes[0]!.run).toBe("npm publish --provenance --access public --ignore-scripts");
     expect(publishes[0]!.env).toBeUndefined();
     for (const env of [workflow().env, job().env]) {
       expect(Object.keys(env ?? {})).not.toContainEqual(expect.stringMatching(/NODE_AUTH_TOKEN|NPM_TOKEN|NPM_CONFIG_.*AUTH/i));

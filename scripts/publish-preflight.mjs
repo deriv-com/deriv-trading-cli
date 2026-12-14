@@ -1,6 +1,6 @@
 // Refuses an npm publish until every release prerequisite is in place: a public, licensed, non-private package
 // with a release version (not the placeholder 0.0.0 or a prerelease version) in a public repo, a production client ID,
-// a version not yet on npm, a production_V<YYYYMMDD>_<n> tag, a release commit on origin/master and a completed,
+// a version not yet on npm and newer than npm's latest, a production_V<YYYYMMDD>_<n> tag, a release commit on origin/master and a completed,
 // successful push run of the CI workflow (.github/workflows/ci.yml) on it, which must be the commit GITHUB_SHA names.
 // Run from the package root by .github/workflows/publish.yml with RELEASE_TAG, REPO_VISIBILITY, DERIV_CLI_CLIENT_ID,
 // GITHUB_TOKEN, GITHUB_SHA and GITHUB_REPOSITORY set: node scripts/publish-preflight.mjs
@@ -9,6 +9,9 @@ import { readFileSync } from "node:fs";
 import { DEFAULT_CLIENT_IDS } from "./build-config.mjs";
 
 const RELEASE_TAG = /^production_V[0-9]{8}_[0-9]+$/;
+const RELEASE_VERSION = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+// npm's latest may also be a prerelease or carry build metadata.
+const REGISTRY_VERSION = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const id = `${pkg.name}@${pkg.version}`;
@@ -24,6 +27,8 @@ if (typeof pkg.version !== "string") {
   failures.push("package.json has the placeholder version 0.0.0; set the release version in a reviewed pull request.");
 } else if (pkg.version.includes("-")) {
   failures.push(`package.json has the prerelease version ${pkg.version}; publish only release versions.`);
+} else if (!RELEASE_VERSION.test(pkg.version)) {
+  failures.push(`package.json has the version ${pkg.version}, not a plain <major>.<minor>.<patch> release version.`);
 }
 
 const visibility = process.env.REPO_VISIBILITY || "unknown";
@@ -36,13 +41,39 @@ if (!process.env.DERIV_CLI_CLIENT_ID && !DEFAULT_CLIENT_IDS.production) {
 }
 
 // npm's own output is never echoed; an E404 or an empty answer means the version isn't published.
-const view = spawnSync("npm", ["view", id, "version"], { encoding: "utf8" });
+const view = spawnSync("npm", ["view", id, "version", "--no-json"], { encoding: "utf8" });
 const answer = `${view.stdout ?? ""}${view.stderr ?? ""}`;
 if (view.status === 0) {
   if (view.stdout.trim() !== "") failures.push(`${id} is already on npm; bump "version" in a reviewed pull request.`);
 } else if (!answer.includes("E404")) {
   const outcome = view.status === null ? "did not run" : `exited ${view.status}`;
   failures.push(`Could not ask npm whether ${id} is published (npm view ${outcome}).`);
+}
+
+// npm 11.21.3 rejects implicit latest for a version below the highest published release.
+// This check fails before the CI build and also protects local publishes with npm 10 (Node 22).
+// A release is newer than a prerelease of the same <major>.<minor>.<patch> (SemVer precedence).
+const isNewer = (release, latest) => {
+  const x = RELEASE_VERSION.exec(release).slice(1, 4).map(Number);
+  const match = REGISTRY_VERSION.exec(latest);
+  const y = match.slice(1, 4).map(Number);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return match[4] !== undefined;
+};
+if (typeof pkg.version === "string" && RELEASE_VERSION.test(pkg.version)) {
+  const latestView = spawnSync("npm", ["view", pkg.name, "dist-tags.latest", "--no-json"], { encoding: "utf8" });
+  const latestAnswer = `${latestView.stdout ?? ""}${latestView.stderr ?? ""}`;
+  const latest = latestView.status === 0 ? latestView.stdout.trim() : "";
+  if (latestView.status === 0 && latest !== "") {
+    if (!REGISTRY_VERSION.test(latest)) {
+      failures.push(`Could not compare ${pkg.version} with npm's latest version.`);
+    } else if (!isNewer(pkg.version, latest)) {
+      failures.push(`${id} is not newer than npm's latest version ${latest}; publish only a newer version.`);
+    }
+  } else if (latestView.status !== 0 && !latestAnswer.includes("E404")) {
+    const outcome = latestView.status === null ? "did not run" : `exited ${latestView.status}`;
+    failures.push(`Could not ask npm for the latest version of ${pkg.name} (npm view ${outcome}).`);
+  }
 }
 
 if (!RELEASE_TAG.test(tag)) failures.push(`The release tag "${tag}" is not a production_V<YYYYMMDD>_<n> tag.`);

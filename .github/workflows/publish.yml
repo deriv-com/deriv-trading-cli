@@ -3,27 +3,26 @@ name: Publish to npm
 # Publishes @deriv-com/trading-cli to npm when the release bot publishes a
 # GitHub Release for a production_V<YYYYMMDD>_<n> tag; a GitHub pre-release
 # never runs the job. The job runs in the `npm` environment, so a required
-# reviewer approves each run first. The run only stages the version; a
-# maintainer then publishes it on npm with 2FA.
+# reviewer approves each publish first.
 # scripts/publish-preflight.mjs runs before anything is installed or built and
 # refuses to publish, with one message per missing item, while package.json is
 # private or has no license or repository, the version is the placeholder
 # 0.0.0 or a prerelease version, the repo isn't public, there's no production
-# client ID, the version is already on npm, the tag isn't a production tag,
+# client ID, the version is already on npm or isn't newer than npm's
+# `latest`, the tag isn't a production tag,
 # the release commit isn't on `origin/master` (the checkout fetches the full
 # history for that), or the release commit's `ci.yml` push run hasn't completed
 # with success (`actions: read` and `github.token` let it ask the GitHub API).
 # `npm ci --ignore-scripts` installs without running any dependency's install
 # script or `prepare` while the job can request an npm OIDC token. The
 # production build follows it and scripts/check-dist.mjs checks the result.
-# `npm stage publish --ignore-scripts` stops `prepare` from rebuilding for
-# staging. Rights come from npm trusted publishing (OIDC) only. The trusted
-# publisher on npm names this workflow and the `npm` environment, and allows
-# only `npm stage publish`, so the job stages the version and a maintainer
-# then approves it on npm with 2FA (`npm stage approve <stage-id>`).
-# The summary holds only the package name, version and tag. The staging
-# step's log also holds the stage ID, which the approver matches before
-# approving.
+# `npm publish --ignore-scripts` stops `prepare` from rebuilding `dist`
+# during publish.
+# Rights come from npm trusted publishing (OIDC) only, with no token. The
+# trusted publisher on npm names this workflow and the `npm` environment, and
+# allows `npm publish`. OIDC needs npm 11.5.1 or later, which the `.nvmrc`
+# Node has.
+# The summary holds only the package name, version and tag.
 on:
   release:
     types: [published]
@@ -70,10 +69,10 @@ jobs:
           DERIV_CLI_ENV: production
           DERIV_CLI_CLIENT_ID: ${{ vars.DERIV_CLI_CLIENT_ID }}
       - run: node scripts/check-dist.mjs
-      - run: npm stage publish --provenance --access public --ignore-scripts
+      - run: npm publish --provenance --access public --ignore-scripts
       - run: |
           NAME=$(node -p "require('./package.json').name")
           VERSION=$(node -p "require('./package.json').version")
-          echo "Staged $NAME@$VERSION from $RELEASE_TAG. Approve it on npm with 2FA to publish it." >> "$GITHUB_STEP_SUMMARY"
+          echo "Published $NAME@$VERSION from $RELEASE_TAG." >> "$GITHUB_STEP_SUMMARY"
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}

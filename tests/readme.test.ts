@@ -483,10 +483,16 @@ test("[PUB-014] Releasing tells maintainers how a release is made", () => {
     "`production_V*` tags",
     "tag ruleset",
     "trusted publishing",
-    "`npm stage publish --provenance`",
-    "`npm stage approve <stage-id>`",
-    "approve only a stage ID that the workflow run printed",
-    "Approve pending versions in version order",
+    "`npm publish --provenance`",
+    "Allow `npm publish`",
+    "no token",
+    "Keep **Prevent self-review** off on the `npm` environment",
+    "a required reviewer can start and approve the same run",
+    "reject every stage that `npm stage list @deriv-com/trading-cli` shows, and never approve one",
+    "If the failed run used `npm publish`, re-run `publish.yml` for the same tag",
+    "If it used `npm stage publish`, create a new production tag and GitHub Release from a commit on `master` with the direct-publish workflow",
+    "Allow administrators to bypass configured protection rules",
+    "isn't newer than npm's `latest`",
     "`npm stage reject <stage-id>`",
     "`origin/master`",
     "ruleset for `master`",
@@ -601,7 +607,7 @@ test("[RTAG-001] Releasing says the tag, the changelog links and the heading's d
 test("[PUB-014] Releasing says what a local npm publish runs, what skips it and how to preview the package", () => {
   const releasing = section("Releasing").replace(/\s+/g, " ");
   expect(releasing).toContain(
-    "A local `npm publish` runs the preflight through `prepublishOnly`, which refuses unless the release variables are set, and the build refuses anything but a production build during `npm publish`. On npm 11 (Node 24, the `.nvmrc` version), `--ignore-scripts` skips the hook and the guard. npm 10 (Node 22) still runs `prepare`, which rebuilds `dist`, and during `npm publish` the build guard still applies. Publishing a packed tarball (`npm publish <tarball>`) runs no scripts. Set the package on npm to require 2FA and disallow tokens, so nothing is published without a maintainer's 2FA. `npm publish --dry-run` runs the preflight too, so on npm 11 build first with `DERIV_CLI_ENV=production npm run build`, then run `npm pack --dry-run --ignore-scripts` to preview the package.",
+    "A local `npm publish` runs the preflight through `prepublishOnly`, which refuses unless the release variables are set, and the build refuses anything but a production build during `npm publish`. On npm 11 (Node 24, the `.nvmrc` version), `--ignore-scripts` skips the hook and the guard. npm 10 (Node 22) still runs `prepare`, which rebuilds `dist`, and during `npm publish` the build guard still applies. Publishing a packed tarball (`npm publish <tarball>`) runs no scripts. Set the package on npm to require 2FA and disallow tokens. Trusted publishing still works with that setting, and a maintainer's own publish needs 2FA. `npm publish --dry-run` runs the preflight too, so on npm 11 build first with `DERIV_CLI_ENV=production npm run build`, then run `npm pack --dry-run --ignore-scripts` to preview the package.",
   );
   expect(releasing).not.toContain("outside the release workflow");
 });

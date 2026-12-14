@@ -1725,16 +1725,21 @@ preflight below passes.
 
 The release bot cuts a `production_V<YYYYMMDD>_<n>` tag and a GitHub Release,
 which starts `.github/workflows/publish.yml`. A reviewer approves each run in
-the `npm` environment before the job runs. The job only stages the version on
-npm; a maintainer then publishes it with 2FA, as described below. A GitHub pre-release doesn't
-publish. Promoting a pre-release to a full release doesn't publish it either;
-publish a new release instead. Before the first release, the `npm` environment
-gets a deployment rule that allows only `production_V*` tags, a tag ruleset
-protects those tags, a ruleset for `master` requires a reviewed pull request and the CI
-checks (`verify` on every Node version, and `secrets-scan`), and npm trusted
-publishing is bound to `publish.yml` and the `npm` environment and allows
-only `npm stage publish`, not `npm publish`. Check this setting on the existing
-trusted publisher too.
+the `npm` environment before the job runs, and the job then publishes to npm.
+A GitHub pre-release doesn't publish. Promoting it to a full release doesn't
+publish it either. Publish a new release instead. Before the first release, the
+`npm` environment gets a deployment rule that allows only `production_V*`
+tags, a tag ruleset protects those tags, a ruleset for `master` requires a
+reviewed pull request and the CI checks (`verify` on every Node version, and
+`secrets-scan`), and npm trusted publishing is bound to `publish.yml` and the
+`npm` environment, with **Allow `npm publish`** turned on. Turn this setting
+on for the existing trusted publisher too. Keep **Prevent self-review** off on the `npm` environment so a
+required reviewer can start and approve the same run. The reviewer approves
+before the preflight runs, and the approval screen doesn't show the version,
+so the reviewer first checks the release tag and the `version` in `package.json`
+at that tag.
+Turn off **Allow administrators to bypass configured protection rules** on
+the `npm` environment so an administrator can't skip that approval.
 
 Bump `version` in a reviewed pull request before each release, with
 `npm version <version> --no-git-tag-version`, which updates `package.json` and
@@ -1756,11 +1761,13 @@ with one message per item, while any of these is true:
 - `package.json` is `"private": true`, or has no `license` or `repository`.
 - `package.json` has no `version` string.
 - `package.json` has the placeholder version `0.0.0`.
-- `package.json` has a prerelease version, such as `0.1.0-rc.1`.
+- `package.json` has a prerelease version, such as `0.1.0-rc.1`, or any other
+  version that isn't a plain `<major>.<minor>.<patch>`, such as `0.1.0+build.1`.
 - The repository isn't public.
 - There's no production client ID: no build default and no
   `DERIV_CLI_CLIENT_ID` variable on the `npm` environment.
-- The version is already on npm.
+- The version is already on npm, or isn't newer than npm's `latest`, so a
+  release never moves `latest` back to an older version.
 - The tag isn't a `production_V<YYYYMMDD>_<n>` tag.
 - The release commit isn't on `origin/master`, or the checkout is shallow so
   that can't be checked. The job checks out the full history for this check.
@@ -1774,32 +1781,24 @@ with one message per item, while any of these is true:
 It then installs with `npm ci --ignore-scripts`, builds with
 `DERIV_CLI_ENV=production` and the `npm` environment's
 `DERIV_CLI_CLIENT_ID`, checks the build for staging hosts with
-`scripts/check-dist.mjs`, stages the version with
-`npm stage publish --provenance`, and writes the package name, version, and
-tag to the job summary. The job gets its npm rights from trusted publishing
-(OIDC) only: the trusted publisher on npm names `publish.yml` and the `npm`
-environment, and allows only `npm stage publish`. A staged version isn't
-public until a maintainer approves it with 2FA. Use the `.nvmrc` Node
-(24.24.0, with npm 11.21.3): the npm that ships with Node 22 has no
-`npm stage` command.
-
-1. Run `npm stage list` and find the stage ID that the staging step of the
-   successful `publish.yml` run printed. A maintainer can also stage from
-   their own machine, so approve only a stage ID that the workflow run
-   printed.
-2. Run `npm view @deriv-com/trading-cli dist-tags` to see the current
-   `latest`. Each version is staged with the `latest` tag, and npm sets
-   `latest` to the version you approve. Approve pending versions in version
-   order, and reject (`npm stage reject <stage-id>`) any staged version that
-   is older than the current `latest`.
-3. Run `npm stage approve <stage-id>`.
-
-The preflight's `npm view` doesn't see a staged version, but npm refuses to
-stage a version that is already staged. To run a release again for the same
-version, first reject its old stage. The package holds only
-`dist/`, `schemas/`, `npm-shrinkwrap.json`, `package.json`, `README.md`, and
-`LICENSE`. `npm-shrinkwrap.json` pins dependency versions
-only for installs with npm; other package managers ignore it.
+`scripts/check-dist.mjs`, publishes with `npm publish --provenance`, and
+writes the package name, version, and tag to the job summary. The job gets its
+npm rights from trusted publishing (OIDC) only, with no token. OIDC needs npm
+11.5.1 or later, which the `.nvmrc` Node (24.24.0, with npm 11.21.3) has. A version
+that is still staged on npm (from `npm stage publish`) blocks `npm publish` of
+the same version, and the preflight's `npm view` doesn't see it. Run
+`npm stage list @deriv-com/trading-cli` with the `.nvmrc` Node, reject the
+stage for that version (`npm stage reject <stage-id>`). If the failed run used
+`npm publish`, re-run `publish.yml` for the same tag. If it used
+`npm stage publish`, create a new production tag and GitHub Release from a
+commit on `master` with the direct-publish workflow. A rerun uses the original
+workflow and would stage the version again. Don't approve a stage to recover:
+the retry then finds the version on npm and stops, the stage may not come from
+CI, and an older stage would move `latest` back. Releases no longer use stages, so
+reject every stage that `npm stage list @deriv-com/trading-cli` shows, and never
+approve one. The package holds only `dist/`, `schemas/`, `npm-shrinkwrap.json`,
+`package.json`, `README.md`, and `LICENSE`. `npm-shrinkwrap.json` pins dependency
+versions only for installs with npm; other package managers ignore it.
 
 A local `npm publish` runs the preflight through `prepublishOnly`, which
 refuses unless the release variables are set, and the build refuses anything but
@@ -1807,8 +1806,9 @@ a production build during `npm publish`. On npm 11 (Node 24, the `.nvmrc`
 version), `--ignore-scripts` skips the hook and the guard. npm 10 (Node 22)
 still runs `prepare`, which rebuilds `dist`, and during `npm publish` the build
 guard still applies. Publishing a packed tarball (`npm publish <tarball>`) runs
-no scripts. Set the package on npm to require 2FA and disallow tokens, so
-nothing is published without a maintainer's 2FA. `npm publish --dry-run`
+no scripts. Set the package on npm to require 2FA and disallow tokens. Trusted
+publishing still works with that setting, and a maintainer's own publish needs
+2FA. `npm publish --dry-run`
 runs the preflight too, so on npm 11 build first with
 `DERIV_CLI_ENV=production npm run build`, then run
 `npm pack --dry-run --ignore-scripts` to preview the package.

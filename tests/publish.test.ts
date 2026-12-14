@@ -33,10 +33,19 @@ const tempDir = (prefix: string): string => {
   return dir;
 };
 
-// Answers only `npm view @deriv-com/trading-cli@<version> version`, as STUB_NPM says.
+// Answers `npm view @deriv-com/trading-cli@<version> version`, as STUB_NPM says, and
+// `npm view @deriv-com/trading-cli dist-tags.latest` with STUB_LATEST (E404 when unset, as for a new package).
 const STUB_NPM = `#!/bin/sh
 case "$*" in
-  "view @deriv-com/trading-cli@"*" version") ;;
+  "view @deriv-com/trading-cli dist-tags.latest"|"view @deriv-com/trading-cli dist-tags.latest --no-json")
+    if [ -z "$STUB_LATEST" ]; then echo "npm error code E404" >&2; exit 1; fi
+    if [ "$npm_config_json" = true ] && [ "$4" != "--no-json" ]; then
+      printf '"%s"\\n' "$STUB_LATEST"
+    else
+      echo "$STUB_LATEST"
+    fi
+    exit 0 ;;
+  "view @deriv-com/trading-cli@"*" version --no-json") ;;
   *) echo "unexpected npm call: $*" >&2; exit 2 ;;
 esac
 case "$STUB_NPM" in
@@ -300,6 +309,36 @@ describe("the publish preflight", { timeout: 30_000 }, () => {
     expect(result.stderr).toEqual([NPM_FAILED]);
     expect(result.stderr.join("\n")).not.toContain("ENOTFOUND");
     expect(result.stdout.join("\n")).not.toContain("ENOTFOUND");
+  });
+
+  test("[PUB-003] refuses a version that isn't newer than npm's latest, so latest never moves back", async () => {
+    for (const latest of ["0.1.0", "0.2.0", "1.0.0"]) {
+      const result = await preflight({ env: { STUB_LATEST: latest } });
+      expect(result.status, latest).toBe(1);
+      expect(result.stderr, latest).toEqual([
+        `@deriv-com/trading-cli@0.1.0 is not newer than npm's latest version ${latest}; publish only a newer version.`,
+      ]);
+    }
+  });
+
+  test("[PUB-003] passes a version newer than npm's latest, including a prerelease of the same version on latest", async () => {
+    for (const latest of ["0.0.9", "0.1.0-rc.1", "0.0.9+build.1"]) {
+      const result = await preflight({ env: { STUB_LATEST: latest } });
+      expect(result.status, latest).toBe(0);
+      expect(result.stdout, latest).toEqual([PASSED]);
+    }
+  });
+
+  test.skipIf(process.platform === "win32")("[PUB-003] reads npm latest as plain text with npm JSON output enabled", async () => {
+    const result = await preflight({ env: { STUB_LATEST: "0.0.9", npm_config_json: "true" } });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toEqual([PASSED]);
+  });
+
+  test("[PUB-003] refuses a version with build metadata, which npm would strip", async () => {
+    const result = await preflight({ pkg: { ...READY_PACKAGE, version: "0.1.0+build.1" } });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("package.json has the version 0.1.0+build.1, not a plain <major>.<minor>.<patch> release version.");
   });
 
   test("[PUB-007] passes the release bot's tag", async () => {
