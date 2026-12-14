@@ -1732,7 +1732,9 @@ publish a new release instead. Before the first release, the `npm` environment
 gets a deployment rule that allows only `production_V*` tags, a tag ruleset
 protects those tags, a ruleset for `master` requires a reviewed pull request and the CI
 checks (`verify` on every Node version, and `secrets-scan`), and npm trusted
-publishing is bound to `publish.yml` and the `npm` environment.
+publishing is bound to `publish.yml` and the `npm` environment and allows
+only `npm stage publish`, not `npm publish`. Check this setting on the existing
+trusted publisher too.
 
 Bump `version` in a reviewed pull request before each release, with
 `npm version <version> --no-git-tag-version`, which updates `package.json` and
