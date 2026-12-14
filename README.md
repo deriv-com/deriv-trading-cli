@@ -1793,7 +1793,8 @@ the same version, and the preflight's `npm view` doesn't see it. Run
 stage for that version (`npm stage reject <stage-id>`), then publish the release
 again. Don't approve a stage to recover: the retry then finds the version on
 npm and stops, the stage may not come from CI, and an older stage would move
-`latest` back. The package holds only
+`latest` back. Releases no longer use stages, so reject every stage that
+`npm stage list` shows, and never approve one. The package holds only
 `dist/`, `schemas/`, `npm-shrinkwrap.json`, `package.json`, `README.md`, and
 `LICENSE`. `npm-shrinkwrap.json` pins dependency versions
 only for installs with npm; other package managers ignore it.

@@ -487,6 +487,7 @@ test("[PUB-014] Releasing tells maintainers how a release is made", () => {
     "Allow `npm publish`",
     "no token",
     "Prevent self-review",
+    "reject every stage that `npm stage list` shows, and never approve one",
     "a reviewer approves only a release someone else asked for",
     "Allow administrators to bypass configured protection rules",
     "isn't newer than npm's `latest`",
