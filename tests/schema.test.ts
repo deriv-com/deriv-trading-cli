@@ -345,3 +345,15 @@ describe("deriv schema errors", () => {
     }
   });
 });
+
+describe("deriv schema in a terminal", () => {
+  test("[CLS-003] a call's tables have borders in a terminal and none when piped", async () => {
+    const terminal = await schema(["ticks_history"], { ...OFFLINE, isTTY: true, styling: { env: { NO_COLOR: "1" } } });
+    expect(terminal.code).toBe(0);
+    expect(terminal.stdout.split("\n")[0]).toMatch(/^╭─+┬─+╮$/);
+    expect(terminal.stdout).toContain("│ field ");
+    const piped = await schema(["ticks_history", "--output", "table"]);
+    expect(piped.code).toBe(0);
+    expect(piped.stdout).not.toMatch(/[╭╮╰╯│├┤┬┴┼─]/);
+  });
+});

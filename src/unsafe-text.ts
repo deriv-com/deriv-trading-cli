@@ -8,14 +8,25 @@ export function hasUnsafe(text: string): boolean {
   return UNSAFE.test(text);
 }
 
+const CONTROL_CHARS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+
 const hex4 = (unit: number) => `\\u${unit.toString(16).padStart(4, "0")}`;
 
-/** JSON `text` with each U+007F, C1 control, format, line and paragraph separator character and each letter of a right-to-left script written as `\uXXXX`, two UTF-16 escapes outside the BMP; backslashes stay as they are. */
-export function escapeUnsafe(text: string): string {
-  return text.replace(ESCAPED_CHARS, (char) => {
+function escapeMatches(text: string, pattern: RegExp): string {
+  return text.replace(pattern, (char) => {
     const code = char.codePointAt(0) ?? 0;
     return code <= 0xffff ? hex4(code) : hex4(char.charCodeAt(0)) + hex4(char.charCodeAt(1));
   });
+}
+
+/** JSON `text` with each U+007F, C1 control, format, line and paragraph separator character and each letter of a right-to-left script written as `\uXXXX`, two UTF-16 escapes outside the BMP; backslashes stay as they are. */
+export function escapeUnsafe(text: string): string {
+  return escapeMatches(text, ESCAPED_CHARS);
+}
+
+/** `text` with each C0 and C1 control, format, line and paragraph separator character written as `\uXXXX`; letters of every script stay as they are. */
+export function escapeControls(text: string): string {
+  return escapeMatches(text, CONTROL_CHARS);
 }
 
 /** `text` without its control and format characters. */

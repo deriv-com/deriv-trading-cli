@@ -510,3 +510,19 @@ describe("secrets in deriv config list", () => {
     }
   });
 });
+
+describe("deriv config list in a terminal", () => {
+  const STYLING = { isTTY: true, styling: { env: { NO_COLOR: "1" } } };
+
+  test("[CLS-003] the settings table has borders, and a piped run has none", async () => {
+    const started = await signedOut();
+    const terminal = await run(["list"], started, STYLING);
+    expect(terminal.code).toBe(0);
+    expect(terminal.stdout.split("\n")[0]).toMatch(/^╭─+┬─+┬─+┬─+╮$/);
+    expect(terminal.stdout).toContain("│ key ");
+    const piped = await run(["list", "--output", "table"], started);
+    expect(piped.code).toBe(0);
+    expect(piped.stdout).not.toMatch(/[╭╮╰╯│├┤┬┴┼─]/);
+    expect(piped.stdout).toMatch(/^key\s+value\s+source/);
+  });
+});

@@ -53,6 +53,8 @@ export function cliEnv(base: NodeJS.ProcessEnv, configHome: string): NodeJS.Proc
   delete env.E2E_EMAIL;
   delete env.E2E_PASSWORD;
   delete env.E2E_USER_AGENT;
+  delete env.FORCE_COLOR;
+  delete env.NO_COLOR;
   return env;
 }
 

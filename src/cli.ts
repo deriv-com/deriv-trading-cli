@@ -13,6 +13,10 @@ process.exitCode = await run(
     isTTY: process.stdout.isTTY === true,
     columns: () => process.stdout.columns,
     rows: () => process.stdout.rows,
+    styling: {
+      stderrIsTTY: process.stderr.isTTY === true,
+      env: { NO_COLOR: process.env.NO_COLOR, FORCE_COLOR: process.env.FORCE_COLOR },
+    },
   },
   {
     ...createContext(

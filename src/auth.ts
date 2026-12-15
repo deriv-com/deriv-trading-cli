@@ -18,6 +18,7 @@ import { ExitCode } from "./exit-codes.js";
 import { noClientId, notSignedIn, withTimeout } from "./gateway.js";
 import { CALLBACK_REDIRECT, browserLogin, revokeOrWarn, revokeToken } from "./oauth.js";
 import { writeData, writeSummary, type OutputFormat, type Row, type Writer } from "./output.js";
+import { successLine } from "./style.js";
 import type { JsonValue } from "./raw-json.js";
 import { CURRENCY } from "./real-money-card.js";
 import { afterDone } from "./secrets.js";
@@ -107,7 +108,7 @@ export function addAuthCommand(program: Command, { io, format, context }: Comman
       } else {
         const stores = deletedFrom.map((source) => `${source === "keychain" ? "the " : ""}${sourceName(auth, source)}`);
         const deleted = stores.length > 0 ? ` Deleted the ${stores.length > 1 ? "tokens" : "token"} from ${stores.join(" and ")}.` : "";
-        io.stdout.write(`✓ Signed out of ${deriv(auth)}.${deleted}\n`);
+        io.stdout.write(`${successLine(`✓ Signed out of ${deriv(auth)}.${deleted}`, io.stdout)}\n`);
       }
     });
 }

@@ -121,6 +121,13 @@ describe("E2E config folders", () => {
     expect(env).toEqual({ PATH: "/usr/bin", XDG_CONFIG_HOME: "/tmp/x", APPDATA: "/tmp/x" });
   });
 
+  test("[CLS-010] The CLI child processes never inherit the color variables", () => {
+    const env = cliEnv({ FORCE_COLOR: "1", NO_COLOR: "1", PATH: "/usr/bin" }, "/tmp/x");
+    expect(env).not.toHaveProperty("FORCE_COLOR");
+    expect(env).not.toHaveProperty("NO_COLOR");
+    expect(env.PATH).toBe("/usr/bin");
+  });
+
   test("[E2E-002] A new folder per public test: removed after a failure", async () => {
     let seen = "";
     await expect(

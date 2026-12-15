@@ -49,7 +49,7 @@ export function addConfigCommand(program: Command, { io, format, explicit, conte
         writeData({ path: config.path, file_exists: config.exists, settings: config.settings, accounts }, format, io.stdout);
         return;
       }
-      const { writer: buffer, text: table } = bufferWriter();
+      const { writer: buffer, text: table } = bufferWriter(io.stdout);
       writeData(config.settings, "table", buffer);
       if (accounts !== null && accounts.length > 0) {
         buffer.write("\n");

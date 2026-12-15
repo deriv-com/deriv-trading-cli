@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { cli, startCli, testAuth } from "./support/cli.js";
+import { cli, startCli, testAuth, type CliOptions } from "./support/cli.js";
 import { json, startHttpStub } from "./support/http-stub.js";
 import { closeAccountServers, fixtureReplies, startAccountServers, tradeRequests, writeConfig, type AccountServers } from "./support/accounts.js";
 
@@ -42,9 +42,10 @@ async function servers() {
 }
 
 /** Runs `argv` against the servers, in a terminal that answers y. */
-async function run({ started, holder }: { started: AccountServers; holder: { stderr?: () => string } }, argv: string[]) {
+async function run({ started, holder }: { started: AccountServers; holder: { stderr?: () => string } }, argv: string[], extra: CliOptions = {}) {
   const cli = startCli(argv, started.ws.url, {
     ...started.options,
+    ...extra,
     auth: {
       ...started.options.auth,
       terminal: { stdin: true, stderr: true },
@@ -59,6 +60,20 @@ const statePath = (started: AccountServers) => join(started.configDir, "yes-warn
 const configFile = (started: AccountServers) => join(started.configDir, "config.staging.json");
 
 describe("the one-time --yes warning", () => {
+  test("[CLS-008] the warning's prefix is bold yellow when stderr is a terminal and plain when it is not", async () => {
+    const table = [...BUY.slice(0, -2), "--output", "table", "--account", "ROT90000002", "--yes"];
+    const colored = await servers();
+    writeConfig(colored.started, { real_trading: true });
+    const withColor = await run(colored, table, { isErrTTY: true, styling: { env: {} } });
+    expect(withColor.code).toBe(0);
+    expect(withColor.stderr).toContain("\x1b[1m\x1b[33mWarning:\x1b[39m\x1b[22m --yes is placing real-money trades");
+    const redirected = await servers();
+    writeConfig(redirected.started, { real_trading: true });
+    const plain = await run(redirected, table, { isTTY: true, isErrTTY: false, styling: { env: {} } });
+    expect(plain.stderr).toContain("Warning: --yes is placing real-money trades");
+    expect(plain.stderr).not.toContain("\x1b[");
+  });
+
   test("[TSAF-009] Warned the first time, before the buy, and the state file lists the account", async () => {
     const s = await servers();
     writeConfig(s.started, { real_trading: true, allow_real_with_yes: ["ROT90000002"] });

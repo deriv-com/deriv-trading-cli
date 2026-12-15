@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { InvalidArgumentError, type Command } from "commander";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { CliError, reportError } from "../src/errors.js";
 import { ExitCode } from "../src/exit-codes.js";
 import { REFUSED_401, REFUSED_403 } from "../src/gateway.js";
@@ -8,10 +8,11 @@ import { resolveFormat } from "../src/output.js";
 import { createProgram, MORE_HELP, run } from "../src/program.js";
 import { BUILT_IN_SAFETY } from "../src/trade-safety.js";
 import { closeAccountServers, startAccountServers, STORED_TOKEN, writeConfig } from "./support/accounts.js";
-import { cli as runWithContext, testAuth } from "./support/cli.js";
+import { cli as runWithContext, startCli, testAuth } from "./support/cli.js";
 import { json, startHttpStub, type HttpStub } from "./support/http-stub.js";
 import { memoryKeychain } from "./support/keychain.js";
 import { FORMATS, HOLDS_SECRET } from "./support/leaks.js";
+import { replyWith, startStub, type WsStub } from "./support/ws-stub.js";
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
   version: string;
@@ -610,5 +611,128 @@ describe("the pre-write secret guard", () => {
   test("[CRED-006] a run's secrets don't carry over to the next run", async () => {
     const result = await statusWith(TOKEN, "bad", "json", "tok-OTHER-2");
     expect(JSON.parse(result.stderr).error).toMatchObject({ apiCode: TOKEN, message: "bad" });
+  });
+});
+
+const NO_WS = "ws://127.0.0.1:1";
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[`);
+const BORDER = /[╭╮╰╯│├┤┬┴┼─]/;
+const BOLD_RED_ERROR = "\x1b[1m\x1b[31mError:\x1b[39m\x1b[22m";
+
+describe("styling", () => {
+  test("[CLS-010] a run with no styling writes plain output on terminals", async () => {
+    const result = await runWithContext(["nosuch"], NO_WS, { isTTY: true });
+    expect(result.code).toBe(2);
+    expect(result.stderr).toMatch(/^Error: Unknown command\./);
+    expect(result.stderr).not.toMatch(ANSI);
+    expect(result.stdout).toBe("");
+  });
+
+  test("[CLS-002] --no-color is accepted before and after the command", async () => {
+    for (const argv of [
+      ["--no-color", "--version"],
+      ["--version", "--no-color"],
+    ]) {
+      const result = await runWithContext(argv, NO_WS, { isTTY: true, isErrTTY: true, styling: { env: {} } });
+      expect(result).toEqual({ code: 0, stdout: `${version}\n`, stderr: "" });
+    }
+    const group = await runWithContext(["--no-color", "market", "--help", "--output", "json"], NO_WS);
+    expect(group.code).toBe(0);
+  });
+
+  test("[CLS-002] a parse error with --no-color is plain and exits 2", async () => {
+    const result = await runWithContext(["--no-color", "nosuch"], NO_WS, { isTTY: true, isErrTTY: true, styling: { env: {} } });
+    expect(result.code).toBe(2);
+    expect(result.stderr).toMatch(/^Error: Unknown command\./);
+    expect(result.stderr).not.toMatch(ANSI);
+  });
+
+  test("[CLS-008] a parse error on a terminal has a bold red prefix", async () => {
+    const result = await runWithContext(["nosuch"], NO_WS, { isTTY: true, isErrTTY: true, styling: { env: {} } });
+    expect(result.code).toBe(2);
+    expect(result.stderr.startsWith(`${BOLD_RED_ERROR} Unknown command.`)).toBe(true);
+  });
+
+  test("[CLS-002] the root help lists --no-color", async () => {
+    const result = await runWithContext(["--help", "--output", "json"], NO_WS);
+    const help = JSON.parse(result.stdout) as { options: { flags: string; description: string }[] };
+    expect(help.options).toContainEqual({ flags: "--no-color", description: "Turn off color. NO_COLOR does the same." });
+    const text = await runWithContext(["--help"], NO_WS, { isTTY: true });
+    expect(text.stdout).toContain("--no-color");
+  });
+
+  test("[CLS-010] piped stdout stays plain while a terminal stderr keeps its colored prefix", async () => {
+    const result = await runWithContext(["nosuch", "--output", "table"], NO_WS, { isTTY: false, isErrTTY: true, styling: { env: {} } });
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(result.stderr.startsWith(BOLD_RED_ERROR)).toBe(true);
+  });
+
+  test("[CLS-010] redirected stderr is plain while a terminal stdout is styled", async () => {
+    const result = await runWithContext(["nosuch"], NO_WS, { isTTY: true, isErrTTY: false, styling: { env: {} } });
+    expect(result.stderr).toMatch(/^Error: Unknown command\./);
+    expect(result.stderr).not.toMatch(ANSI);
+  });
+
+  test("[CLS-010] json output and errors hold no ANSI code or border with FORCE_COLOR on terminals", async () => {
+    const options = { isTTY: true, isErrTTY: true, styling: { env: { FORCE_COLOR: "1" } } };
+    const version_ = await runWithContext(["--version", "--output", "json"], NO_WS, options);
+    expect(JSON.parse(version_.stdout)).toEqual({ version });
+    const failed = await runWithContext(["nosuch", "--output", "json"], NO_WS, options);
+    expect(failed.code).toBe(2);
+    for (const text of [version_.stdout, failed.stdout, failed.stderr]) {
+      expect(text).not.toMatch(ANSI);
+      expect(text).not.toMatch(BORDER);
+    }
+    expect(() => JSON.parse(failed.stderr)).not.toThrow();
+    const nd = await runWithContext(["nosuch", "--output", "ndjson"], NO_WS, options);
+    expect(nd.stderr).not.toMatch(ANSI);
+  });
+
+  describe("a tick stream", () => {
+    let server: WsStub | undefined;
+    afterEach(async () => {
+      await server?.close();
+      server = undefined;
+    });
+
+    test("[CLS-002] a subcommand with --no-color after it exits 0 and writes no ANSI code", async () => {
+      server = await startStub(replyWith("tick.json"));
+      const result = await runWithContext(["market", "ticks", "R_100", "--no-color"], server.url, {
+        isTTY: true,
+        isErrTTY: true,
+        styling: { env: { FORCE_COLOR: "1" } },
+      });
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain("1234.50");
+      expect(result.stdout).toMatch(BORDER);
+      expect(result.stdout).not.toMatch(ANSI);
+      expect(result.stderr).not.toMatch(ANSI);
+    });
+
+    test("[CLS-010] an ndjson stream writes no cursor movement or ANSI code", async () => {
+      server = await startStub((request, socket) => {
+        if (request.ticks === undefined) return;
+        [0, 1].forEach((index) =>
+          setTimeout(
+            () =>
+              socket.send(
+                `{"msg_type":"tick","req_id":1,"subscription":{"id":"sub-1"},"tick":{"epoch":${1793619442 + index},"quote":1234.5${index},"symbol":"R_100"}}`,
+              ),
+            index * 5,
+          ),
+        );
+      });
+      const run = startCli(["market", "ticks", "R_100", "--follow", "--output", "ndjson"], server.url, {
+        isTTY: true,
+        isErrTTY: true,
+        styling: { env: { FORCE_COLOR: "1" } },
+      });
+      await vi.waitFor(() => expect(run.stdout().trimEnd().split("\n")).toHaveLength(2));
+      run.interrupt();
+      expect(await run.done).toBe(0);
+      expect(run.stdout()).not.toMatch(ANSI);
+      for (const line of run.stdout().trimEnd().split("\n")) expect(() => JSON.parse(line)).not.toThrow();
+    });
   });
 });

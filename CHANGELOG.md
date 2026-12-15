@@ -7,6 +7,22 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- In a terminal, `table` output is now drawn with rounded borders and colors:
+  bold headers and labels, cyan symbols, green and red profit with `+`, `-`
+  and `%`, green and red direction and open or yes flags, a yellow `[DEMO]`
+  label, bold red `Error:`, bold yellow `Warning:` and green `✓` lines.
+- A global `--no-color` option, and support for `NO_COLOR` and `FORCE_COLOR`.
+  `json` and `ndjson` output are unchanged. Piped or redirected `table`
+  output gains color only when `FORCE_COLOR` turns it on, never borders.
+
+### Security
+
+- `table` output writes a control or format character in a header, label or
+  value as a visible `\uXXXX` escape, so text from the API can't move the
+  cursor.
+
 ## [0.2.0] - 2026-12-14
 
 ### Changed

@@ -11,9 +11,11 @@ import { CliError, reportError } from "./errors.js";
 import { ExitCode } from "./exit-codes.js";
 import { addMarketCommand } from "./market.js";
 import { OUTPUT_FORMATS, resolveFormat, writeData, type Io, type OutputFormat, type ResolvedFormat } from "./output.js";
+import { withPromptColor } from "./prompts.js";
 import { addQuoteCommand } from "./quote.js";
 import { SecretOutputError, withSecretGuard } from "./secrets.js";
 import { addSchemaCommand } from "./schema.js";
+import { styleIo } from "./style.js";
 import { addTradeCommand } from "./trade.js";
 import { BUILT_IN_SAFETY } from "./trade-safety.js";
 
@@ -96,6 +98,7 @@ export function createProgram(io: Io, { format, explicit }: ResolvedFormat, cont
       "--account <id>",
       "Account to use for this command. Default: the one saved with `deriv accounts use`, or your demo account. Commands that don't act on an account ignore it.",
     )
+    .option("--no-color", "Turn off color. NO_COLOR does the same.")
     .option("-v, --version", "Show the version number.")
     .helpOption("-h, --help", "Show help.")
     // The root's own action takes any operands to report an unknown command; subcommands keep rejecting extra arguments.
@@ -144,7 +147,9 @@ export function createProgram(io: Io, { format, explicit }: ResolvedFormat, cont
 /** Runs the CLI with the given arguments and returns the exit code; never touches `process`. */
 export async function run(argv: string[], io: Io, context: CliContext = createContext({}, process.platform)): Promise<number> {
   const resolved = resolveFormat(argv, io.isTTY);
-  const { guardedIo, guardedAuth } = withSecretGuard(io, context.auth);
+  const styled = styleIo(io, argv, resolved.format);
+  const prompts = withPromptColor(context.auth.prompts, styled.stderr.style?.color === true);
+  const { guardedIo, guardedAuth } = withSecretGuard(styled, { ...context.auth, prompts });
   try {
     await createProgram(guardedIo, resolved, { ...context, auth: guardedAuth }).parseAsync(argv, { from: "user" });
     return ExitCode.Success;
@@ -157,7 +162,7 @@ export async function run(argv: string[], io: Io, context: CliContext = createCo
           error instanceof CliError && (error.exitCode === ExitCode.Unauthorized || error.exitCode === ExitCode.Forbidden)
             ? new SecretOutputError(error.exitCode)
             : caught;
-        return reportError(kept, resolved.format, io);
+        return reportError(kept, resolved.format, styled);
       }
       throw caught;
     }

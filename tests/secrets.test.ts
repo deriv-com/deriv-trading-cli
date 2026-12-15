@@ -682,3 +682,19 @@ describe("the per-run secret guard", () => {
     });
   });
 });
+
+describe("styled writers", () => {
+  test("[CLS-013] a guarded writer keeps its style and still withholds a secret", () => {
+    const out: string[] = [];
+    const style = { color: true, bordered: true };
+    const { guardedIo, guardedAuth } = withSecretGuard(
+      { stdout: { write: (text: string) => out.push(text), style }, stderr: { write: () => {} }, isTTY: true },
+      testAuth(),
+    );
+    registerSecrets(guardedAuth, ["tok-1"]);
+    expect(guardedIo.stdout.style).toEqual(style);
+    expect(guardedIo.stderr.style).toBeUndefined();
+    expect(() => guardedIo.stdout.write("\x1b[36mtok-1\x1b[39m")).toThrow(SecretOutputError);
+    expect(out).toEqual([]);
+  });
+});
