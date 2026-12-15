@@ -668,6 +668,21 @@ describe("deriv auth logout", () => {
     expect(existsSync(join(configDir, "credentials.json"))).toBe(false);
   });
 
+  test("[CLS-009] logout writes its success line green in a terminal and plain when piped", async () => {
+    const { auth } = await servers();
+    const pat = { accessToken: "pat-1", expiresAt: null, scopes: null, environment: "staging" };
+    const colored = await cli(["auth", "logout"], NO_WS, {
+      isTTY: true,
+      styling: { env: {} },
+      auth: { ...auth, keychain: memoryKeychain({ staging: JSON.stringify(pat) }) },
+    });
+    expect(colored.stdout).toBe("\x1b[32m✓ Signed out of Deriv (staging). Deleted the token from the OS keychain.\x1b[39m\n");
+    const piped = await cli(["auth", "logout", "--output", "table"], NO_WS, {
+      auth: { ...auth, keychain: memoryKeychain({ staging: JSON.stringify(pat) }) },
+    });
+    expect(piped.stdout).toBe("✓ Signed out of Deriv (staging). Deleted the token from the OS keychain.\n");
+  });
+
   test("[AUTH-011] deletes a null-scope keychain entry, as an earlier build stored a PAT, without contacting any server", async () => {
     const { gateway, authServer, auth } = await servers();
     const pat = { accessToken: "pat-1", expiresAt: null, scopes: null, environment: "staging" };

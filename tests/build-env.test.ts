@@ -91,11 +91,11 @@ describe("build environment", { timeout: 60_000 }, () => {
   });
 });
 
-test("[CEN-003] the source reads only XDG_CONFIG_HOME and APPDATA, in src/cli.ts", () => {
+test("[CEN-003] the source reads only XDG_CONFIG_HOME, APPDATA, NO_COLOR and FORCE_COLOR, in src/cli.ts", () => {
   const reading: string[] = [];
   for (const file of files(join(root, "src"))) {
     const reads = [...readFileSync(file, "utf8").matchAll(/process\.env(\.\w+)?/g)];
-    for (const [, name] of reads) expect([".XDG_CONFIG_HOME", ".APPDATA"], file).toContain(name);
+    for (const [, name] of reads) expect([".XDG_CONFIG_HOME", ".APPDATA", ".NO_COLOR", ".FORCE_COLOR"], file).toContain(name);
     if (reads.length > 0) reading.push(relative(root, file));
   }
   expect(reading).toEqual([join("src", "cli.ts")]);

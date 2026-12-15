@@ -1079,6 +1079,26 @@ describe("deriv trade watch", () => {
     ).toEqual(soldRows);
   });
 
+  test("[CLS-012] watch with borders and color erases each cut update exactly and ends with the whole table", async () => {
+    const started = await servers({ ws: openThenSold });
+    const result = await trade(["watch", CONTRACT, "--output", "table"], started, { isTTY: true, columns: 80, rows: 8, styling: { env: {} } });
+    expect(result.code).toBe(0);
+    const updates = result.stdout.split("\x1b[6F\x1b[0J");
+    expect(updates).toHaveLength(4);
+    const lines = updates.map((update) => update.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g"), "").split("\n"));
+    for (const [index, count] of [9, 9, 10].entries()) {
+      const shown = lines[index] ?? [];
+      expect(shown).toHaveLength(7);
+      expect(shown[0]).toMatch(/^╭─+┬─+╮$/);
+      expect(shown.slice(1, 6).map((line) => line[0])).toEqual(["│", "├", "│", "├", "│"]);
+      expect(shown[6]).toBe(more(count));
+    }
+    const last = lines[3] ?? [];
+    expect(last.at(-1)).toBe("");
+    expect(last.at(-2)).toMatch(/^╰─+┴─+╯$/);
+    expect(last.filter((line) => line.startsWith("│"))).toHaveLength(13);
+  });
+
   test("[CLO-005] Ctrl+C ends watch's output with a line break in a short terminal", async () => {
     const started = await servers({
       ws: (request, socket) => {
@@ -2479,6 +2499,43 @@ describe("the live contract on real-account sell and cancel cards", () => {
     writeConfig(started, { real_trading: true });
     return started;
   }
+
+  /** A terminal on a styled run whose live question records the `color` it is asked with. */
+  function styledTerminal(colors: (boolean | undefined)[], styling: NonNullable<CliOptions["styling"]>) {
+    return {
+      isTTY: true,
+      isErrTTY: true,
+      styling,
+      auth: {
+        terminal: { stdin: true, stderr: true },
+        prompts: {
+          ...testAuth().prompts,
+          confirmTradeLive: async (card: LiveCard, _signal: AbortSignal, color?: boolean) => (colors.push(color), card.answer(), "y"),
+        },
+      },
+    };
+  }
+
+  test("[CLS-002] --no-color and NO_COLOR ask the real-account question with color off", async () => {
+    for (const [flags, env] of [
+      [["--no-color"], {}],
+      [[], { NO_COLOR: "1" }],
+    ] as const) {
+      const started = await realServers(contractStream().handler);
+      const colors: (boolean | undefined)[] = [];
+      const result = await trade([...REAL_SELL, ...flags], started, styledTerminal(colors, { env }));
+      expect(result.code, flags.join(" ")).toBe(0);
+      expect(colors, flags.join(" ")).toEqual([false]);
+    }
+  });
+
+  test("[CLS-002] a real-account question on a colored run is asked with inquirer's own styling", async () => {
+    const started = await realServers(contractStream().handler);
+    const colors: (boolean | undefined)[] = [];
+    const result = await trade(REAL_SELL, started, styledTerminal(colors, { env: {} }));
+    expect(result.code).toBe(0);
+    expect(colors).toEqual([undefined]);
+  });
 
   test("[TRD-015] Yes after an update sells with the card redrawn", async () => {
     const stream = contractStream();

@@ -857,3 +857,37 @@ test("[PRC-007] Contributing and security comes last and links the community fil
   expect(readme.indexOf("\n## ", start + 1)).toBe(-1);
   for (const file of ["CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md", "CHANGELOG.md"]) expect(community).toContain(`[${file}](${file})`);
 });
+
+test("[CLS-014] the Output formats section documents colors, borders, --no-color, NO_COLOR and FORCE_COLOR", () => {
+  const formats = section("Output formats").replace(/\s+/g, " ");
+  for (const term of [
+    "--no-color",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "[DEMO]",
+    "`Error:`",
+    "`Warning:`",
+    "rounded borders",
+    "green",
+    "red",
+    "cyan",
+    "yellow",
+    "bold",
+  ]) {
+    expect(formats, term).toContain(term);
+  }
+  expect(formats).toMatch(/`--no-color`, then `NO_COLOR`, then `FORCE_COLOR`/);
+  expect(formats).toMatch(
+    /`json` and `ndjson` output hold no ANSI code, and neither does piped or redirected output unless `FORCE_COLOR` turns color on/,
+  );
+  expect(formats).toContain("Stdout and stderr are decided separately");
+  expect(formats).toContain("`Error:` and `Warning:` prefixes are colored only when the output format is `table`");
+  expect(formats).toContain("`--output json` keep stderr plain, including the `--yes` real-money warning");
+  expect(formats).toContain("`--no-color` and `NO_COLOR` also turn off the colors of the real-money confirmation questions");
+  expect(formats).toContain("`MULTUP` are green");
+  expect(formats).toContain("`MULTDOWN` are red");
+});
+
+test("[CLS-014] the --follow redraw paragraph says the redraw and the cut count the border lines", () => {
+  expect(readme.replace(/\s+/g, " ")).toContain("the redraw and the cut count the border lines");
+});

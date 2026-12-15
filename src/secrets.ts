@@ -88,6 +88,7 @@ export function withSecretGuard(io: Io, auth: AuthContext): { guardedIo: Io; gua
         check(text);
         return writer.write(text);
       },
+      ...(writer.style && { style: writer.style }),
     };
     checks.set(guarded, check);
     return guarded;

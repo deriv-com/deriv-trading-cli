@@ -15,6 +15,7 @@ import { CliError, usage } from "./errors.js";
 import { ExitCode } from "./exit-codes.js";
 import { GatewayStatusError, gatewayData, notSignedIn, type GatewayCredential } from "./gateway.js";
 import { bufferWriter, writeData, type Row, type Writer } from "./output.js";
+import { successLine } from "./style.js";
 import { toRow, toRows, unreadableReply } from "./public-api.js";
 import type { JsonValue } from "./raw-json.js";
 import { afterDone, checkWriter } from "./secrets.js";
@@ -250,7 +251,7 @@ export function addAccountsCommand(program: Command, { io, format, context }: Co
             io.stderr.write("Run `deriv accounts list` to see your accounts.\n");
             return;
           }
-          const buffer = bufferWriter();
+          const buffer = bufferWriter(io.stdout);
           writeData(created, format, buffer.writer);
           checkWriter(io.stdout, buffer.text());
           if (typeof created.account_id === "string") realBanner({ id: created.account_id, type: options.type }, auth, io.stderr);
@@ -274,7 +275,7 @@ export function addAccountsCommand(program: Command, { io, format, context }: Co
       writeDefaultAccount(auth, account.id);
       realBanner(account, auth, io.stderr);
       if (format === "table") {
-        io.stdout.write(`✓ Commands now use account ${account.id} (${account.type}) by default.\n`);
+        io.stdout.write(`${successLine(`✓ Commands now use account ${account.id} (${account.type}) by default.`, io.stdout)}\n`);
       } else {
         writeData({ account_id: account.id, account_type: account.type }, format, io.stdout);
       }

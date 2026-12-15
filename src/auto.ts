@@ -294,7 +294,7 @@ export function addAutoCommand(program: Command, { io, format, context }: Comman
           afterDone(
             () => {
               const record = shown(session, withAccount(account, run));
-              const buffer = bufferWriter();
+              const buffer = bufferWriter(io.stdout);
               writeData(record, format === "table" ? "table" : "ndjson", buffer.writer);
               checkWriter(io.stdout, buffer.text());
               io.stderr.write(note);

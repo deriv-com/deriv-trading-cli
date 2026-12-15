@@ -19,6 +19,9 @@ const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),
   bin: Record<string, string>;
 };
 
+/** The environment without the color variables, so a developer or CI setting cannot change the text these tests read. */
+const plainEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "FORCE_COLOR" && key !== "NO_COLOR"));
+
 let copy: string;
 let npxEnv: NodeJS.ProcessEnv;
 
@@ -26,7 +29,7 @@ beforeAll(() => {
   copy = copyForPack();
   symlinkSync(join(root, "node_modules"), join(copy, "node_modules"), "dir");
   npxEnv = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_config_(cache|update_notifier)$/i.test(key))),
+    ...Object.fromEntries(Object.entries(plainEnv).filter(([key]) => !/^npm_config_(cache|update_notifier)$/i.test(key))),
     npm_config_cache: join(copy, ".npm-cache"),
     npm_config_update_notifier: "false",
   };
@@ -88,7 +91,7 @@ test(
 );
 
 test("[CLE-004] dist/cli.js nosuchcommand exits 2 with a usage error", () => {
-  const result = spawnSync(process.execPath, ["dist/cli.js", "nosuchcommand"], { cwd: root, encoding: "utf8" });
+  const result = spawnSync(process.execPath, ["dist/cli.js", "nosuchcommand"], { cwd: root, encoding: "utf8", env: plainEnv });
   expect(result.status).toBe(2);
   expect(result.stdout).toBe("");
   expect(result.stderr).toContain("Unknown command.");
@@ -100,6 +103,7 @@ test("[MKT-001] dist/cli.js market ticks with no symbol exits 2 with a usage err
   const result = spawnSync(process.execPath, ["dist/cli.js", "market", "ticks", "--output", "json"], {
     cwd: root,
     encoding: "utf8",
+    env: plainEnv,
   });
   expect(result.status).toBe(2);
   expect(result.stdout).toBe("");
@@ -110,6 +114,7 @@ test("[AUTO-003] dist/cli.js auto start with no --duration exits 2 with a usage 
   const result = spawnSync(process.execPath, ["dist/cli.js", "auto", "start", "martingale", "R_100", "--type", "CALL"], {
     cwd: root,
     encoding: "utf8",
+    env: plainEnv,
   });
   expect(result.status).toBe(2);
   expect(result.stdout).toBe("");

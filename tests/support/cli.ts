@@ -13,6 +13,10 @@ export interface CliOptions {
   isTTY?: boolean;
   columns?: number;
   rows?: number;
+  /** Turns the style decision on, with these color variables; omitted, output is plain as before. */
+  styling?: { env?: { NO_COLOR?: string; FORCE_COLOR?: string } };
+  /** Whether stderr is a terminal, for the style decision; used only with `styling`. */
+  isErrTTY?: boolean;
   accountWsOrigin?: string;
   timeoutMs?: number | undefined;
   /** The schema folder; the default is the repo's `schemas/`. */
@@ -122,6 +126,7 @@ export function startCli(argv: string[], publicWsUrl: string, options: CliOption
       isTTY: options.isTTY ?? false,
       columns: () => options.columns,
       rows: () => options.rows,
+      ...(options.styling && { styling: { stderrIsTTY: options.isErrTTY ?? false, env: options.styling.env ?? {} } }),
     },
     context,
   );

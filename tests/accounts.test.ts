@@ -1484,3 +1484,37 @@ describe("secrets in account replies", () => {
     });
   });
 });
+
+describe("styled account output", () => {
+  const STYLING = { isTTY: true, styling: { env: { NO_COLOR: "1" } } };
+  const ESC = String.fromCharCode(27);
+
+  test("[CLS-003] accounts create draws a bordered record with a [DEMO] label in a terminal and plain output when piped", async () => {
+    const terminal = await run(["accounts", "create", "--type", "demo"], await servers(), STYLING);
+    expect(terminal.code).toBe(0);
+    expect(terminal.stdout.split("\n")[0]).toMatch(/^╭─+┬─+╮$/);
+    expect(terminal.stdout).toContain("[DEMO] DOT90000003");
+    const piped = await run(["accounts", "create", "--type", "demo", "--output", "table"], await servers());
+    expect(piped.code).toBe(0);
+    expect(piped.stdout).not.toMatch(/[╭╮╰╯│├┤┬┴┼─]/);
+    expect(piped.stdout).not.toContain("[DEMO]");
+    expect(piped.stdout).toContain("DOT90000003");
+  });
+
+  test("[CLS-009] accounts use writes its success line green in a terminal and plain when piped", async () => {
+    const started = await servers({ accounts: [demo("DOT90000001")] });
+    const colored = await run(["accounts", "use", "DOT90000001"], started, { isTTY: true, styling: { env: {} } });
+    expect(colored.code).toBe(0);
+    expect(colored.stdout).toBe(`${ESC}[32m✓ Commands now use account DOT90000001 (demo) by default.${ESC}[39m\n`);
+    const piped = await run(["accounts", "use", "DOT90000001", "--output", "table"], started);
+    expect(piped.stdout).toBe("✓ Commands now use account DOT90000001 (demo) by default.\n");
+  });
+
+  test("[CLS-007] accounts list labels a demo account and marks the account in use in a terminal", async () => {
+    const started = await servers({ accounts: [demo("DOT90000001"), real("ROT90000002")] });
+    const result = await run(["accounts", "list"], started, STYLING);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("[DEMO] DOT90000001");
+    expect(result.stdout).toContain("│ ROT90000002 ");
+  });
+});

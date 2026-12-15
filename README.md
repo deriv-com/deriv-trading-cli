@@ -77,7 +77,9 @@ tick below the last one when piped. A row wider than the terminal wraps onto
 the next line and is still redrawn in place, with every value in full. A table
 as tall as the window or taller shows the rows that fit, plus the line
 `... <n> more rows. Make the window taller, or use --output json.`; when the
-stream ends, the last update is written in full.
+stream ends, the last update is written in full. With borders, the redraw and
+the cut count the border lines, and a cut table keeps whole rows and drops the
+bottom border.
 
 Each command, except a `--follow` stream, waits 15 seconds for a reply. If no
 reply arrives, it exits `1`. Press Ctrl+C to stop a tick stream. The Deriv API
@@ -1368,6 +1370,51 @@ piped, so `v=$(deriv --version)` captures just the number and
 
 Money values keep the digits the API sent in every format, so `1.50` is never
 printed as `1.5`.
+
+### Colors and borders
+
+In a terminal, the `table` format is drawn with rounded borders (`╭─┬─╮`) and
+colors. A list has a top border, the header row, one separator, a row per
+record and a bottom border. A record has a separator between every two rows.
+These styles apply:
+
+- Headers and record labels are bold, and symbols (`symbol`,
+  `underlying_symbol`) are cyan.
+- `profit` and `profit_percentage` show `+` when above 0 and `%` after a
+  percentage. A gain is green, a loss is red, and zero has no color. The
+  digits stay as the API sent them.
+- `CALL`, `RISE`, `UP` and `MULTUP` are green, and `PUT`, `FALL`, `DOWN` and
+  `MULTDOWN` are red.
+  Open and yes flags (`exchange_is_open`, `is_valid_to_sell`, `in_use`,
+  `real_trading`) are green when `1` or `true` and red when `0` or `false`.
+- A demo account's `account_id` starts with a yellow `[DEMO]`.
+- On stderr, `Error:` is bold red and `Warning:` is bold yellow, but only when
+  the output format is `table`.
+- The `✓` lines that `deriv accounts use` and `deriv auth logout` write are
+  green.
+
+To turn color off, give `--no-color` to any command, or set `NO_COLOR` to any
+non-empty value. To turn it on without a terminal, set `FORCE_COLOR` to any
+non-empty value other than `0` or `false`; `FORCE_COLOR=0` turns it off. The
+order is: `--no-color`, then `NO_COLOR`, then `FORCE_COLOR`, then whether the
+stream is a terminal. The borders, the `+` and `%` marks and `[DEMO]` follow
+the terminal only, so `NO_COLOR` and `--no-color` remove only the color, and
+`FORCE_COLOR` on a pipe adds only the color. `--no-color` and `NO_COLOR` also
+turn off the colors of the real-money confirmation questions.
+
+Stdout and stderr are decided separately, so `deriv balance --output table | cat`
+keeps a colored `Error:` on a terminal stderr. The `Error:` and `Warning:`
+prefixes are colored only when the output format is `table`, so
+`deriv ... | jq` (`json` when piped) and `--output json` keep stderr plain,
+including the `--yes` real-money warning; with `json`, an error is plain JSON.
+`json` and `ndjson` output hold
+no ANSI code, and neither does piped or redirected output unless `FORCE_COLOR`
+turns color on. None of them hold a border character.
+
+In `table` output, a control or format character in a header, label or value,
+such as an escape code in a field the API sent, is written as a visible
+`\uXXXX` escape, so it can't move the cursor or reorder a line. Arabic and
+Hebrew text stays as it is, and `json` and `ndjson` output are unchanged.
 
 ## Exit codes
 

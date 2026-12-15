@@ -14,15 +14,32 @@ export interface LiveCard {
 
 /** The questions the CLI asks in a terminal; Ctrl+C rejects with an error named `ExitPromptError`. */
 export interface Prompts {
-  /** Asks the real-account trade question until the user answers or `signal` aborts. */
-  confirmTrade(message: string, signal?: AbortSignal): Promise<string>;
-  /** Asks a live card's question, redrawing the card on each change; `signal` closes it with an `AbortPromptError`. */
-  confirmTradeLive(card: LiveCard, signal: AbortSignal): Promise<string>;
+  /** Asks the real-account trade question until the user answers or `signal` aborts; `color` false asks with no ANSI styling. */
+  confirmTrade(message: string, signal?: AbortSignal, color?: boolean): Promise<string>;
+  /** Asks a live card's question, redrawing the card on each change; `signal` closes it with an `AbortPromptError`; `color` false draws it with no ANSI styling. */
+  confirmTradeLive(card: LiveCard, signal: AbortSignal, color?: boolean): Promise<string>;
+}
+
+const plain = (text: string): string => text;
+
+/** A theme with no ANSI codes, for a run whose stderr has color off. */
+const PLAIN_THEME = {
+  prefix: { idle: "?", done: "✔" },
+  style: { answer: plain, message: plain, error: plain, help: plain, defaultAnswer: plain },
+};
+
+/** Returns `prompts` asking with no ANSI styling when `color` is false, else `prompts` itself. */
+export function withPromptColor(prompts: Prompts, color: boolean): Prompts {
+  if (color) return prompts;
+  return {
+    confirmTrade: (message, signal) => prompts.confirmTrade(message, signal, false),
+    confirmTradeLive: (card, signal) => prompts.confirmTradeLive(card, signal, false),
+  };
 }
 
 /** A free-text question under a card that is redrawn whenever the card changes; while the card isn't answerable, it is shown with no question. */
-export const liveTradePrompt = createPrompt<string, { card: LiveCard }>(({ card }, done) => {
-  const theme = makeTheme();
+export const liveTradePrompt = createPrompt<string, { card: LiveCard; color?: boolean }>(({ card, color }, done) => {
+  const theme = makeTheme(color === false ? PLAIN_THEME : {});
   const [status, setStatus] = useState("idle");
   const [{ lines, answerable }, setShown] = useState({ lines: card.lines, answerable: card.answerable !== false });
   const [value, setValue] = useState("");
@@ -56,6 +73,7 @@ export const liveTradePrompt = createPrompt<string, { card: LiveCard }>(({ card 
 });
 
 export const terminalPrompts: Prompts = {
-  confirmTrade: (message, signal) => input({ message }, { output: process.stderr, ...(signal !== undefined && { signal }) }),
-  confirmTradeLive: (card, signal) => liveTradePrompt({ card }, { output: process.stderr, signal }),
+  confirmTrade: (message, signal, color) =>
+    input({ message, ...(color === false && { theme: PLAIN_THEME }) }, { output: process.stderr, ...(signal !== undefined && { signal }) }),
+  confirmTradeLive: (card, signal, color) => liveTradePrompt({ card, ...(color !== undefined && { color }) }, { output: process.stderr, signal }),
 };
