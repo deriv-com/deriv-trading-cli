@@ -1030,6 +1030,7 @@ describe("E2E signed-in guards", () => {
         signInFieldVisible: async () => false,
         offerVisible: async () => false,
         clickNotNow: async () => undefined,
+        acknowledge: async () => undefined,
         clickConsent: async () => {
           await new Promise((resolve) => setTimeout(resolve, 60));
           reached = true;

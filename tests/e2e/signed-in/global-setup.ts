@@ -24,6 +24,7 @@ import {
   PAGE_TIMEOUT_MS,
   PASSKEY_OFFER_HEADING,
   pollUntil,
+  REAL_MONEY_ACKNOWLEDGEMENT,
   requireTokenInFolder,
   runStep,
   SIGN_IN_URL_TIMEOUT_MS,
@@ -103,6 +104,8 @@ async function signIn(page: Page, url: string, email: string, password: string, 
   const offer = page.getByRole("heading", { name: PASSKEY_OFFER_HEADING }).first();
   const notNow = page.getByRole("button", { name: "Not now", exact: true }).first();
   const consent = page.getByRole("button", { name: CONSENT_BUTTON }).first();
+  // The checkbox sits inside the `<label>` that holds the text, so only that checkbox has this label; a hidden copy doesn't count.
+  const acknowledgement = page.getByLabel(REAL_MONEY_ACKNOWLEDGEMENT).and(page.locator("input[type=checkbox]")).filter({ visible: true });
   const signInField = page
     .locator("input[type=password], input[type=email]")
     .or(page.locator("input").and(page.getByLabel(/e-?mail|password/i)))
@@ -119,6 +122,14 @@ async function signIn(page: Page, url: string, email: string, password: string, 
             signInFieldVisible: () => signInField.isVisible(),
             offerVisible: () => offer.isVisible(),
             clickNotNow: () => notNow.click(),
+            acknowledge: async (until) => {
+              // Playwright reads a timeout of 0 as no limit, so each wait gets at least 1 ms and nothing starts after `until`.
+              const left = () => Math.max(1, until - Date.now());
+              if ((await acknowledgement.count()) !== 1) return;
+              if (await acknowledgement.isChecked({ timeout: left() })) return;
+              if (Date.now() >= until) return;
+              await acknowledgement.check({ timeout: left() });
+            },
             clickConsent: () => consent.click(),
             callbackReached: () => loginSucceeded() || isCallbackPage(page.url()),
           },

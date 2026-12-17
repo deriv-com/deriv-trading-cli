@@ -148,6 +148,9 @@ export async function runStep<T>(name: string, fn: () => Promise<T>, page?: () =
 /** The whole name of the OAuth consent button, never a cookie, social, passkey or code button's. */
 export const CONSENT_BUTTON = /^\s*(?:allow(?: access)?|accept|authori[sz]e|consent|grant(?: access)?|continue)\s*$/i;
 
+/** The consent page's real-money acknowledgement text, beside the checkbox that enables the consent button. */
+export const REAL_MONEY_ACKNOWLEDGEMENT = /trade with my real money/i;
+
 /** The whole name of a sign-in page's submit button, never a social or passkey button's (`Continue with Google`). */
 export const SUBMIT_BUTTON = /^\s*(?:log ?in|sign ?in|continue|next|submit)\s*$/i;
 
@@ -768,6 +771,9 @@ export function beforeDeadline<T>(deadline: number, start: () => Promise<T>): Pr
   return left > 0 ? withinLimit(start, left) : Promise.reject(new Error("the sign-in deadline passed"));
 }
 
+/** The longest a real-money acknowledgement tick may take, so a stalled tick leaves time for the click and its retry. */
+export const ACKNOWLEDGE_TIMEOUT_MS = 5_000;
+
 /** How long a consent click that resolved waits, on the same URL, before clicking once more. */
 export const CONSENT_RETRY_MS = 5_000;
 
@@ -780,6 +786,11 @@ export interface ConsentPage {
   /** Whether the passkey offer's heading shows, whose own `Continue` is never clicked. */
   offerVisible: () => Promise<boolean>;
   clickNotNow: () => Promise<void>;
+  /**
+   * Ticks the real-money acknowledgement checkbox when it shows and is not ticked; does nothing otherwise. Each browser wait
+   * ends by `until` (epoch milliseconds), and nothing starts after it.
+   */
+  acknowledge: (until: number) => Promise<void>;
   clickConsent: () => Promise<void>;
   /** Whether the browser reached the CLI's callback page or `auth login` exited 0; a killed or failed `auth login` doesn't count. */
   callbackReached: () => boolean;
@@ -791,8 +802,10 @@ export interface ConsentOptions extends PollOptions {
 
 /**
  * Polls until the callback page comes: clicks `Not now` while the passkey offer shows, and otherwise, with no sign-in field
- * showing, clicks the consent button, at most twice per URL and `retryAfterMs` apart, whether the first click threw or not.
- * Each click is bounded by the time left of `timeoutMs`, and one that lands after it doesn't count.
+ * showing, ticks the real-money acknowledgement and clicks the consent button, at most twice per URL and `retryAfterMs` apart,
+ * whether the first click threw or not, timed from the start of the click. Each tick gets at most `ACKNOWLEDGE_TIMEOUT_MS` and half the
+ * time left of `timeoutMs`, each click the rest, a tick that throws or runs out of time is ignored, the page is checked again after the tick, and a click that lands after the
+ * time left doesn't count.
  * Fails as the `passkey offer` step when the offer still shows at `timeoutMs`, otherwise with a plain error.
  */
 export async function acceptConsent(page: ConsentPage, { retryAfterMs = CONSENT_RETRY_MS, ...options }: ConsentOptions): Promise<void> {
@@ -814,6 +827,17 @@ export async function acceptConsent(page: ConsentPage, { retryAfterMs = CONSENT_
     if (url === clickedOn && (clicks >= 2 || Date.now() - clickedAt < retryAfterMs)) return false;
     if (await page.signInFieldVisible().catch(() => true)) return false;
     if (!(await page.consentVisible().catch(() => false))) return false;
+    // The tick gets at most `ACKNOWLEDGE_TIMEOUT_MS` and half the time left, so the consent click that follows always gets the rest.
+    const tickEnds = Date.now() + Math.min(ACKNOWLEDGE_TIMEOUT_MS, (deadline - Date.now()) / 2);
+    await beforeDeadline(tickEnds, () => page.acknowledge(tickEnds)).catch(() => undefined);
+    // The page can move on during the tick: check the clock and the page again before the click, and poll again if it changed.
+    if (Date.now() >= deadline) return false;
+    if (page.callbackReached()) return true;
+    if (page.url() !== url) return false;
+    offerShowing = await page.offerVisible().catch(() => false);
+    if (offerShowing) return false;
+    if (await page.signInFieldVisible().catch(() => true)) return false;
+    if (!(await page.consentVisible().catch(() => false))) return false;
     clicks = url === clickedOn ? clicks + 1 : 1;
     clickedOn = url;
     clickedAt = Date.now();
@@ -823,7 +847,8 @@ export async function acceptConsent(page: ConsentPage, { retryAfterMs = CONSENT_
     );
     return Date.now() < deadline && page.callbackReached();
   }, options);
-  if (done) return;
+  // The last poll can end on a page check while the callback comes; a callback within the time limit still counts.
+  if (done || (Date.now() < deadline && page.callbackReached())) return;
   if (offerShowing) throw new SignInStepError("passkey offer");
   if (clickFailed) throw new Error("the consent click failed");
   throw new Error("neither the consent button nor the callback page came");
