@@ -12,6 +12,7 @@ import { flat } from "./support/source.js";
 import { E2ECheckError, parseJsonRecords } from "./e2e/support/check.js";
 import {
   ACCOUNT_LIST_RETRY_MS,
+  ACKNOWLEDGE_TIMEOUT_MS,
   acceptConsent,
   CONSENT_BUTTON,
   CONSENT_RETRY_MS,
@@ -28,6 +29,7 @@ import {
   PAGE_STATE_TIMEOUT_MS,
   PASSKEY_OFFER_HEADING,
   RATE_LIMIT_BACKOFF_MS,
+  REAL_MONEY_ACKNOWLEDGEMENT,
   requireTokenInFolder,
   runStep,
   SELLABLE_WAIT_MS,
@@ -460,6 +462,7 @@ function consentPage(overrides: Partial<ConsentPage> = {}): ConsentPage {
     signInFieldVisible: async () => false,
     offerVisible: async () => false,
     clickNotNow: async () => undefined,
+    acknowledge: async () => undefined,
     clickConsent: async () => undefined,
     callbackReached: () => false,
     ...overrides,
@@ -565,7 +568,8 @@ describe("E2E signed-in consent", () => {
       callbackReached: () => reached,
     });
     await expect(acceptConsent(leaving, LIMIT)).resolves.toBeUndefined();
-    expect(calls).toEqual(["consent after 3 polls"]);
+    // The field check runs once more after the tick, before the click.
+    expect(calls).toEqual(["consent after 4 polls"]);
     const source = readFileSync(join(REPO_ROOT, "tests/e2e/signed-in/global-setup.ts"), "utf8");
     const field = source.slice(source.indexOf("const signInField = "), source.search(/await runStep\(\s*"consent"/));
     expect(field).toContain('.locator("input[type=password], input[type=email]")');
@@ -653,6 +657,210 @@ describe("E2E signed-in consent", () => {
     });
     await expect(acceptConsent(leaving, LIMIT)).resolves.toBeUndefined();
     expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it("[E2E-037] The real-money acknowledgement", async () => {
+    // `Allow access` stays disabled until the box is ticked, so a click before the tick throws.
+    let ticked = false;
+    let reached = false;
+    const calls: string[] = [];
+    const page = consentPage({
+      consentVisible: async () => true,
+      acknowledge: async () => {
+        calls.push("tick");
+        ticked = true;
+      },
+      clickConsent: async () => {
+        calls.push(ticked ? "click lands" : "click on disabled");
+        if (!ticked) throw new Error("element is not enabled");
+        reached = true;
+      },
+      callbackReached: () => reached,
+    });
+    await expect(acceptConsent(page, LIMIT)).resolves.toBeUndefined();
+    expect(calls).toEqual(["tick", "click lands"]);
+    // A tick that throws is ignored: the click still runs and decides the result.
+    let landed = false;
+    const click = vi.fn(async () => {
+      landed = true;
+    });
+    const refused = consentPage({
+      consentVisible: async () => true,
+      acknowledge: async () => Promise.reject(new Error("planted-email@example.com")),
+      clickConsent: click,
+      callbackReached: () => landed,
+    });
+    await expect(acceptConsent(refused, LIMIT)).resolves.toBeUndefined();
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it("[E2E-037] The real-money acknowledgement: a tick that never ends leaves time for the click", async () => {
+    let reached = false;
+    const click = vi.fn(async () => {
+      reached = true;
+    });
+    const page = consentPage({
+      consentVisible: async () => true,
+      acknowledge: () => new Promise<void>(() => undefined),
+      clickConsent: click,
+      callbackReached: () => reached,
+    });
+    await expect(acceptConsent(page, { timeoutMs: 400, intervalMs: 5 })).resolves.toBeUndefined();
+    expect(click).toHaveBeenCalledTimes(1);
+    // A callback that comes during the tick ends the step without a click on the gone consent button.
+    let arrived = false;
+    const late = vi.fn(async () => undefined);
+    const arriving = consentPage({
+      consentVisible: async () => true,
+      acknowledge: async () => {
+        arrived = true;
+      },
+      clickConsent: late,
+      callbackReached: () => arrived,
+    });
+    await expect(acceptConsent(arriving, LIMIT)).resolves.toBeUndefined();
+    expect(late).not.toHaveBeenCalled();
+  });
+
+  it("[E2E-037] The real-money acknowledgement: a slow tick doesn't shorten the retry delay", async () => {
+    // The first tick is slow and the first click leaves the button showing; the retry delay counts from the click.
+    let ticks = 0;
+    const times: number[] = [];
+    const page = consentPage({
+      consentVisible: async () => true,
+      acknowledge: async () => {
+        ticks += 1;
+        if (ticks === 1) await new Promise((resolve) => setTimeout(resolve, 300));
+      },
+      clickConsent: async () => {
+        times.push(Date.now());
+      },
+    });
+    await expect(acceptConsent(page, { timeoutMs: 1_500, intervalMs: 5, retryAfterMs: 200 })).rejects.toThrow();
+    expect(times).toHaveLength(2);
+    expect((times[1] ?? 0) - (times[0] ?? 0)).toBeGreaterThanOrEqual(190);
+  });
+
+  it("[E2E-037] The real-money acknowledgement: the tick's own time limit", async () => {
+    // Measured when the hook runs, so a scheduling pause before the call can't move it.
+    let limit = 0;
+    let reached = false;
+    const page = consentPage({
+      consentVisible: async () => true,
+      acknowledge: async (until) => {
+        limit = until - Date.now();
+      },
+      clickConsent: async () => {
+        reached = true;
+      },
+      callbackReached: () => reached,
+    });
+    await expect(acceptConsent(page, { timeoutMs: 400, intervalMs: 5 })).resolves.toBeUndefined();
+    expect(limit).toBeGreaterThan(0);
+    expect(limit).toBeLessThanOrEqual(200);
+    expect(ACKNOWLEDGE_TIMEOUT_MS).toBe(5_000);
+  });
+
+  it("[E2E-037] The real-money acknowledgement: the last poll after the tick", async () => {
+    // One poll only: the interval is longer than the time limit, so nothing polls again after these checks.
+    const ONE_POLL = { timeoutMs: 60, intervalMs: 100 };
+    // The passkey offer shows up during the tick: the step fails as `passkey offer`, not as `consent`.
+    let offered = false;
+    const offer = consentPage({
+      consentVisible: async () => true,
+      offerVisible: async () => offered,
+      acknowledge: async () => {
+        offered = true;
+      },
+    });
+    await expect(acceptConsent(offer, ONE_POLL)).rejects.toThrow("E2E sign-in: passkey offer failed");
+    // The callback comes while the page is checked again after the tick: it counts, and nothing is clicked.
+    let checks = 0;
+    let arrived = false;
+    const click = vi.fn(async () => undefined);
+    const arriving = consentPage({
+      consentVisible: async () => {
+        checks += 1;
+        if (checks === 1) return true;
+        arrived = true;
+        return false;
+      },
+      clickConsent: click,
+      callbackReached: () => arrived,
+    });
+    await expect(acceptConsent(arriving, ONE_POLL)).resolves.toBeUndefined();
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("[E2E-037] The real-money acknowledgement: the page is checked again after the tick", async () => {
+    // A redirect to the passkey offer during the tick: its `Continue` is never clicked as consent.
+    let redirected = false;
+    const click = vi.fn(async () => undefined);
+    const offer = consentPage({
+      consentVisible: async () => true,
+      offerVisible: async () => redirected,
+      acknowledge: async () => {
+        redirected = true;
+      },
+      clickConsent: click,
+    });
+    await expect(acceptConsent(offer, LIMIT)).rejects.toThrow();
+    expect(click).not.toHaveBeenCalled();
+    // A callback first seen after the deadline doesn't count.
+    const realNow = Date.now.bind(Date);
+    let skew = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + skew);
+    try {
+      let arrived = false;
+      const late = vi.fn(async () => undefined);
+      const stalled = consentPage({
+        consentVisible: async () => true,
+        acknowledge: async () => {
+          skew = 10_000;
+          arrived = true;
+        },
+        clickConsent: late,
+        callbackReached: () => arrived,
+      });
+      await expect(acceptConsent(stalled, LIMIT)).rejects.toThrow();
+      expect(late).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("[E2E-037] No real-money acknowledgement", async () => {
+    let reached = false;
+    const acknowledge = vi.fn(async () => undefined);
+    const click = vi.fn(async () => {
+      reached = true;
+    });
+    const page = consentPage({ consentVisible: async () => true, acknowledge, clickConsent: click, callbackReached: () => reached });
+    await expect(acceptConsent(page, LIMIT)).resolves.toBeUndefined();
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(acknowledge).toHaveBeenCalledTimes(1);
+  });
+
+  it("[E2E-037] Only the acknowledgement checkbox is ticked", () => {
+    for (const text of ["I understand this app can trade with my real money.", "I UNDERSTAND THIS APP CAN TRADE WITH MY REAL MONEY."])
+      expect(REAL_MONEY_ACKNOWLEDGEMENT.test(text), text).toBe(true);
+    for (const text of ["Remember me", "Accept all cookies", "Allow all cookies", "Allow access", "Allow Deriv Trading CLI to trade for you?"])
+      expect(REAL_MONEY_ACKNOWLEDGEMENT.test(text), text).toBe(false);
+    const source = readFileSync(join(REPO_ROOT, "tests/e2e/signed-in/global-setup.ts"), "utf8");
+    const locator = source.slice(source.indexOf("const acknowledgement = "), source.indexOf("const signInField = ")).replace(/\s+/g, "");
+    // Only a checkbox whose own label holds the text: never a search up the page that can reach another checkbox.
+    expect(locator).toContain(`=page.getByLabel(REAL_MONEY_ACKNOWLEDGEMENT).and(page.locator("input[type=checkbox]")).filter({visible:true});`);
+    expect(locator).not.toContain("xpath=");
+    expect(locator).not.toContain("getByText(");
+    expect(source).not.toContain('getByRole("checkbox"');
+    expect(source.match(/\.check\(/g) ?? []).toHaveLength(1);
+    const hook = flat(source.slice(source.indexOf("acknowledge: async (until) =>"), source.indexOf("clickConsent: () =>")));
+    expect(hook).toContain(flat("if ((await acknowledgement.count()) !== 1) return;"));
+    expect(hook.indexOf("acknowledgement.count()")).toBeLessThan(hook.indexOf("acknowledgement.check("));
+    expect(hook).toContain(flat("acknowledgement.isChecked({ timeout: left() })"));
+    expect(hook).toContain(flat("if (Date.now() >= until) return;"));
+    expect(hook).toContain(flat("acknowledgement.check({ timeout: left() })"));
+    expect(hook).toContain(flat("Math.max(1, until - Date.now())"));
   });
 });
 
