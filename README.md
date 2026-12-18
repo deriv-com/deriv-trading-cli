@@ -1573,7 +1573,7 @@ it. For a custom build, pass the same variables to the install, such as
 ## Tooling
 
 Users need Node.js 22.24.0 or later on Node 22, 24.24.0 or later on Node 24, or
-26.15.0 or later.
+26.15.1 or later.
 Development uses Node 24.24.0 (pinned in `.nvmrc`) with npm.
 
 ```bash
@@ -1588,7 +1588,7 @@ Run `npm run format` to format the `.ts`, `.mjs` and `.js` files with Prettier;
 `npm run format:check` fails when one is not formatted.
 
 CI runs the same checks on every pull request, on Node 22.24.0, 24.24.0 and
-26.15.0. CI also scans the full git history for secrets, including Deriv
+26.15.1. CI also scans the full git history for secrets, including Deriv
 tokens and account IDs, with gitleaks, and a finding fails the run with its
 value redacted.
 
