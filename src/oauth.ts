@@ -32,7 +32,7 @@ function signInCancelled(): CliError {
 }
 
 const CALLBACK_HOST = "127.0.0.1";
-const CALLBACK_PATH = "/callback";
+const CALLBACK_PATH = "/deriv-trading-cli/callback";
 
 export const CALLBACK_REDIRECT = `http://${CALLBACK_HOST}${CALLBACK_PATH}`;
 
@@ -108,7 +108,7 @@ export const FAILURE_PAGE = callbackPage(CROSS_ICON, "Sign-in failed", "You can 
 export interface CallbackListener {
   /** The port the OS gave the listener on the callback host. */
   port: number;
-  /** Resolves with the first `/callback` query that carries the expected `state`; rejects on timeout or Ctrl+C. */
+  /** Resolves with the first `/deriv-trading-cli/callback` query that carries the expected `state`; rejects on timeout or Ctrl+C. */
   callback: Promise<URLSearchParams>;
   /** Aborts with the sign-in cancelled error on Ctrl+C, until `close`. */
   interrupted: AbortSignal;
@@ -143,7 +143,7 @@ function listenError(cause?: unknown): CliError {
   return new CliError(ExitCode.Unexpected, `The sign-in can't listen on ${CALLBACK_HOST}${detail}.`);
 }
 
-/** Listens on the callback host at a free port for one `/callback` request carrying `state`, then stops accepting connections; resolves once listening. */
+/** Listens on the callback host at a free port for one `/deriv-trading-cli/callback` request carrying `state`, then stops accepting connections; resolves once listening. */
 export async function waitForCallback(auth: AuthContext, state: string, onInterrupt: CliContext["onInterrupt"]): Promise<CallbackListener> {
   let pending: ServerResponse | undefined;
   let answered: Promise<void> | undefined;

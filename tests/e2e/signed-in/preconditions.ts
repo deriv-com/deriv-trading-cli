@@ -91,7 +91,7 @@ export interface PageState {
   title: string;
 }
 
-/** Whether `url` is the CLI's sign-in callback page: `http://127.0.0.1:<port>/callback`. */
+/** Whether `url` is the CLI's sign-in callback page: `http://127.0.0.1:<port>/deriv-trading-cli/callback`. */
 export function isCallbackPage(url: string): boolean {
   const parsed = URL.parse(url);
   return (
@@ -99,7 +99,7 @@ export function isCallbackPage(url: string): boolean {
     parsed.protocol === "http:" &&
     parsed.hostname === "127.0.0.1" &&
     parsed.port !== "" &&
-    parsed.pathname.toLowerCase() === "/callback"
+    parsed.pathname.toLowerCase() === "/deriv-trading-cli/callback"
   );
 }
 

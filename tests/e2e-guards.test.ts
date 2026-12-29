@@ -257,15 +257,17 @@ describe("E2E signed-in browser sign-in", () => {
     expect((caught as Error).message).toBe("deriv auth login: the callback step passes");
   });
 
-  it("[E2E-008] [E2E-015] The callback page is http://127.0.0.1:<port>/callback only", () => {
-    expect(isCallbackPage("http://127.0.0.1:54321/callback?code=planted&state=planted")).toBe(true);
-    expect(isCallbackPage("http://127.0.0.1:1/callback")).toBe(true);
+  it("[E2E-008] [E2E-015] The callback page is http://127.0.0.1:<port>/deriv-trading-cli/callback only", () => {
+    expect(isCallbackPage("http://127.0.0.1:54321/deriv-trading-cli/callback?code=planted&state=planted")).toBe(true);
+    expect(isCallbackPage("http://127.0.0.1:1/deriv-trading-cli/callback")).toBe(true);
     for (const url of [
-      "http://localhost:28743/callback",
+      "http://localhost:28743/deriv-trading-cli/callback",
       "http://127.0.0.1/callback",
+      "http://127.0.0.1:54321/callback",
+      "http://127.0.0.1/deriv-trading-cli/callback",
       "http://127.0.0.1:54321/other",
-      "https://127.0.0.1:54321/callback",
-      "http://[::1]:54321/callback",
+      "https://127.0.0.1:54321/deriv-trading-cli/callback",
+      "http://[::1]:54321/deriv-trading-cli/callback",
       "not a url",
     ]) {
       expect(isCallbackPage(url), url).toBe(false);
@@ -284,7 +286,7 @@ describe("E2E signed-in browser sign-in", () => {
     expect(stepOnPage("consent", { url: "https://staging-home.deriv.com/oauth2/consent?consent_challenge=planted", title: "Deriv" })).toBe(
       "consent on consent page",
     );
-    expect(stepOnPage("consent", { url: "http://127.0.0.1:54321/callback?code=planted&state=planted", title: "Deriv CLI" })).toBe(
+    expect(stepOnPage("consent", { url: "http://127.0.0.1:54321/deriv-trading-cli/callback?code=planted&state=planted", title: "Deriv CLI" })).toBe(
       "consent on callback page",
     );
     expect(stepOnPage("consent", { url: "http://localhost:28743/callback?code=planted&state=planted", title: "Deriv CLI" })).toBe("consent");

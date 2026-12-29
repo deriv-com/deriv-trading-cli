@@ -620,6 +620,16 @@ test("CI tests the lowest Node of each range package.json supports", () => {
   for (const floor of floors) expect(ciNodes()).toContain(floor);
 });
 
+test("the Node 26 floor is 26.15.1, the first release without CVE-2026-143945", () => {
+  // 26.15.0 and earlier have the JSON.parse memory corruption; 22.24.0 and 24.24.0 are not affected.
+  const pkg = readJson<{ engines: { node: string } }>("../package.json");
+  const node26 = pkg.engines.node
+    .split("||")
+    .map(lowerBound)
+    .filter((floor) => floor?.startsWith("26."));
+  expect(node26).toEqual(["26.15.1"]);
+});
+
 test("CI tests the dev Node pinned in .nvmrc", () => {
   // Bumping .nvmrc alone would otherwise leave CI on the old dev version.
   const nvmrc = readFileSync(new URL("../.nvmrc", import.meta.url), "utf8").trim();

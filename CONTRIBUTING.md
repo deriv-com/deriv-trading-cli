@@ -17,7 +17,7 @@ report an issue, set up the project and open a pull request.
 ## Setting up
 
 Use Node.js 22.24.0 or later on Node 22, 24.24.0 or later on Node 24, or
-26.15.0 or later. These are the versions in `engines` in `package.json`.
+26.15.1 or later. These are the versions in `engines` in `package.json`.
 `.nvmrc` pins the development version.
 
 - `npm ci` installs the dependencies.
