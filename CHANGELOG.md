@@ -7,6 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Sign-in now uses the redirect
+  `http://127.0.0.1:<port>/deriv-trading-cli/callback`. Update to this
+  version, because Deriv's sign-in server will later stop accepting the
+  redirect that earlier versions use, and those versions will then not be able
+  to sign in.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added

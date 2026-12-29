@@ -115,7 +115,7 @@ Waiting for you to sign in in the browser… Press Ctrl+C to cancel.
 Staging builds only write a second line, for whoever sets up a test app:
 
 ```text
-If the browser shows an error instead of the Deriv sign-in page, check that the app allows the redirect http://127.0.0.1/callback and the requested scopes.
+If the browser shows an error instead of the Deriv sign-in page, check that the app allows the redirect http://127.0.0.1/deriv-trading-cli/callback and the requested scopes.
 ```
 
 Sign-in asks for three scopes: `trade`, for trading, `account_manage`, for
@@ -127,9 +127,10 @@ account list returns `401` or `403`, the CLI asks Deriv's sign-in server to
 revoke the token, the tab says the sign-in failed and the terminal shows why.
 When you sign in again, the CLI asks Deriv's sign-in server to revoke your
 earlier sign-in's tokens once the new ones are stored.
-The browser sends its reply to `http://127.0.0.1:<port>/callback`. The CLI
-listens for it on `127.0.0.1`, on a free port the operating system picks, so
-no other program's port can stop sign-in. It answers only the reply that
+The browser sends its reply to
+`http://127.0.0.1:<port>/deriv-trading-cli/callback`. The CLI listens for it
+on `127.0.0.1`, on a free port the operating system picks, so no other
+program's port can stop sign-in. It answers only the reply that
 belongs to this sign-in, and stops listening as soon as that reply arrives.
 Over SSH, the browser on your own computer has to reach the CLI's callback
 port. Read the port from `redirect_uri` in the printed sign-in link, forward it
@@ -1573,7 +1574,7 @@ it. For a custom build, pass the same variables to the install, such as
 ## Tooling
 
 Users need Node.js 22.24.0 or later on Node 22, 24.24.0 or later on Node 24, or
-26.15.0 or later.
+26.15.1 or later.
 Development uses Node 24.24.0 (pinned in `.nvmrc`) with npm.
 
 ```bash
@@ -1588,7 +1589,7 @@ Run `npm run format` to format the `.ts`, `.mjs` and `.js` files with Prettier;
 `npm run format:check` fails when one is not formatted.
 
 CI runs the same checks on every pull request, on Node 22.24.0, 24.24.0 and
-26.15.0. CI also scans the full git history for secrets, including Deriv
+26.15.1. CI also scans the full git history for secrets, including Deriv
 tokens and account IDs, with gitleaks, and a finding fails the run with its
 value redacted.
 
@@ -1711,8 +1712,9 @@ A repo admin sets these up once:
   `E2E_USER_AGENT`, and the variable `E2E_PRODUCTION_CLIENT_ID`, which is set to
   the official production app's ID once it is live, used by runs that build from
   source.
-- The official production app has the redirect `http://127.0.0.1/callback`
-  (any port) and the scopes `trade`, `account_manage` and `offline_access`.
+- The official production app has the redirect
+  `http://127.0.0.1/deriv-trading-cli/callback` (any port) and the scopes
+  `trade`, `account_manage` and `offline_access`.
 - Each test account signs in with only an email and password, and has exactly
   one demo Options account and a funded real USD Options account. Without a
   real USD Options account, a run fails at

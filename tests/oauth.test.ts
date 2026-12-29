@@ -18,7 +18,7 @@ const NO_WS = "ws://127.0.0.1:1";
 const WAITING = "Waiting for you to sign in in the browser… Press Ctrl+C to cancel.\n";
 const STAGING_HINT =
   WAITING +
-  "If the browser shows an error instead of the Deriv sign-in page, check that the app allows the redirect http://127.0.0.1/callback and the requested scopes.\n";
+  "If the browser shows an error instead of the Deriv sign-in page, check that the app allows the redirect http://127.0.0.1/deriv-trading-cli/callback and the requested scopes.\n";
 const OLD_CALLBACK_PORT = 28743;
 const RISK =
   "You could lose all the money in your trading accounts. Only keep what you\n" +
@@ -166,7 +166,7 @@ describe("browser sign-in", () => {
     expect(Object.fromEntries(url.searchParams)).toMatchObject({
       response_type: "code",
       client_id: TEST_CLIENT_ID,
-      redirect_uri: expect.stringMatching(/^http:\/\/127\.0\.0\.1:[1-9]\d*\/callback$/),
+      redirect_uri: expect.stringMatching(/^http:\/\/127\.0\.0\.1:[1-9]\d*\/deriv-trading-cli\/callback$/),
       scope: "trade account_manage offline_access",
       code_challenge_method: "S256",
     });
@@ -187,7 +187,7 @@ describe("browser sign-in", () => {
     expect(form.get("grant_type")).toBe("authorization_code");
     expect(form.get("code")).toBe("code-1");
     expect(form.get("redirect_uri")).toBe(new URL(browser.opened[0] ?? "").searchParams.get("redirect_uri"));
-    expect(form.get("redirect_uri")).toMatch(/^http:\/\/127\.0\.0\.1:[1-9]\d*\/callback$/);
+    expect(form.get("redirect_uri")).toMatch(/^http:\/\/127\.0\.0\.1:[1-9]\d*\/deriv-trading-cli\/callback$/);
     expect(form.get("client_id")).toBe(TEST_CLIENT_ID);
     expect(
       createHash("sha256")
@@ -339,7 +339,7 @@ describe("callback listener", () => {
     let status: number | undefined;
     const browser = fakeBrowser({
       before: async (callback) => {
-        status = (await fetch(new URL("/callback?state=not-yours", callback))).status;
+        status = (await fetch(new URL("/deriv-trading-cli/callback?state=not-yours", callback))).status;
       },
     });
     const result = await signIn([], { authBaseUrl: server.url, issuer: server.url, openBrowser: browser.openBrowser, keychain });
@@ -348,6 +348,25 @@ describe("callback listener", () => {
     await browser.visited();
     expect(browser.pages[0]?.body).toContain("You're signed in");
     expect(JSON.parse(keychain.entries.get("staging") ?? "")).toMatchObject({ accessToken: "tok-1" });
+  });
+
+  test("[AUTH-004] answers a callback on the old /callback path with 404 and still completes", async () => {
+    const server = await authServer();
+    let status: number | undefined;
+    const browser = fakeBrowser({
+      before: async (callback) => {
+        const old = new URL("/callback", callback);
+        old.search = new URLSearchParams({ code: "planted", state: callback.searchParams.get("state") ?? "" }).toString();
+        status = (await fetch(old)).status;
+      },
+    });
+    const result = await signIn([], { authBaseUrl: server.url, issuer: server.url, openBrowser: browser.openBrowser, loginTimeoutMs: 5_000 });
+    expect(status).toBe(404);
+    const tokenRequests = server.requests.filter((request) => request.path === "/oauth2/token");
+    expect(tokenRequests.map((request) => new URLSearchParams(request.body).get("code"))).toEqual(["code-1"]);
+    expect(result.code).toBe(0);
+    await browser.visited();
+    expect(browser.pages[0]?.body).toContain("You're signed in");
   });
 
   test("[AUTH-004] refuses a new connection once the matching callback has arrived", async () => {
@@ -589,7 +608,7 @@ describe("callback checks", () => {
     expect(await run.done).toBe(1);
     expect(run.stderr()).toContain("cancelled");
     expect(keychain.entries.size).toBe(0);
-    await expect(fetch(`http://127.0.0.1:${port}/callback`)).rejects.toThrow();
+    await expect(fetch(`http://127.0.0.1:${port}/deriv-trading-cli/callback`)).rejects.toThrow();
   });
 
   test("[AUTH-005] Ctrl+C while the token request is waiting cancels the sign-in and stores nothing", async () => {
@@ -1154,7 +1173,7 @@ describe("callback pages", () => {
   test("[AUTH-016] both pages remove the query string from the address bar and history", async () => {
     for (const shown of [await page(200), await page(400)]) {
       expect(shown.url.search).toContain("code=");
-      expect(replacedUrl(shown.body, shown.url)).toBe("/callback");
+      expect(replacedUrl(shown.body, shown.url)).toBe("/deriv-trading-cli/callback");
     }
   });
 });

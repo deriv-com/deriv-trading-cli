@@ -398,13 +398,14 @@ test("[TRD-025] The README describes the early cancel stop", () => {
 
 test("[AUTH-032] the Sign-in section documents the 127.0.0.1 listener on a free port", () => {
   const signIn = section("Sign-in").replace(/\s+/g, " ");
-  expect(signIn).toContain("check that the app allows the redirect http://127.0.0.1/callback and the requested scopes.");
+  expect(signIn).toContain("check that the app allows the redirect http://127.0.0.1/deriv-trading-cli/callback and the requested scopes.");
   expect(signIn).toContain(
-    "The browser sends its reply to `http://127.0.0.1:<port>/callback`. The CLI listens for it on `127.0.0.1`, on a free port the operating system picks",
+    "The browser sends its reply to `http://127.0.0.1:<port>/deriv-trading-cli/callback`. The CLI listens for it on `127.0.0.1`, on a free port the operating system picks",
   );
   expect(signIn).toContain("forward it with `ssh -L <port>:127.0.0.1:<port>`");
   expect(signIn).toMatch(/over ssh/i);
   expect(signIn).not.toMatch(/28743|::1|http:\/\/localhost:28743\/callback/);
+  expect(signIn).not.toContain("http://127.0.0.1/callback");
 });
 
 test("[E2E-014] The subsection", () => {
@@ -447,7 +448,7 @@ test("[E2E-014] The subsection", () => {
     "the variable `E2E_PRODUCTION_CLIENT_ID`, which is set to the official production app's ID once it is live, used by runs that build from source",
   );
   expect(text).toContain(
-    "The official production app has the redirect `http://127.0.0.1/callback` (any port) and the scopes `trade`, `account_manage` and `offline_access`.",
+    "The official production app has the redirect `http://127.0.0.1/deriv-trading-cli/callback` (any port) and the scopes `trade`, `account_manage` and `offline_access`.",
   );
   expect(text).toContain("The GitHub environment `e2e-staging`, with no branch or tag rule");
   expect(text).toContain("`e2e-production`, which allows only the `master` branch and `production_V*` tags");

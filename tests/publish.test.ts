@@ -905,11 +905,18 @@ test("[PUB-021] the advisory version check reports a missing package and a pin b
   expect(vulnerable).toEqual(["node_modules/ws@8.22.1", "node_modules/minimatch@<missing>"]);
 });
 
-test("[PUB-021] npm-shrinkwrap.json pins ws, minimatch and cross-spawn at or above their advisory fixes", () => {
+test("[PUB-021] npm-shrinkwrap.json pins ws, minimatch, cross-spawn, vite and semver at or above their advisory fixes", () => {
   // Security advisories these floors fix: ws GHSA-37g9-w4hg-h9qr; minimatch GHSA-cf2h-pxjq-68xw,
-  // GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75; cross-spawn GHSA-ghv9-86vm-4v8m.
+  // GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75, GHSA-3924-r96c-gp9w; cross-spawn GHSA-ghv9-86vm-4v8m;
+  // vite GHSA-p4f5-76q4-ffq7; semver GHSA-rfgr-cjwv-66j6.
   // The minimatch floor assumes the package.json minimatch override keeps every copy on 11.x.
-  const floors: Record<string, string> = { ws: "8.23.0", minimatch: "11.0.8", "cross-spawn": "7.1.0" };
+  const floors: Record<string, string> = {
+    ws: "8.23.0",
+    minimatch: "11.0.10",
+    "cross-spawn": "7.1.0",
+    vite: "8.3.7",
+    semver: "7.8.6",
+  };
   const { packages } = readShrinkwrap();
   const vulnerable = Object.entries(floors).flatMap(([name, floor]) => pinsBelowFloor(packages, name, floor));
   expect(vulnerable).toEqual([]);
