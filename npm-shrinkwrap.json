@@ -1,12 +1,12 @@
 {
   "name": "@deriv-com/trading-cli",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "@deriv-com/trading-cli",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "license": "MIT",
       "dependencies": {
         "@inquirer/core": "^14.1.0",
