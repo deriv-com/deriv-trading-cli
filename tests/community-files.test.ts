@@ -82,7 +82,7 @@ test("[PRC-003] CONTRIBUTING.md documents the checks, supported Node versions an
   expect(contributing).toMatch(/staging/);
   expect(contributing).toContain("`DERIV_CLI_ENV=production`");
   expect(contributing).toContain("`DERIV_CLI_CLIENT_ID`");
-  expect(contributing).toMatch(/without `DERIV_CLI_CLIENT_ID` it builds and the public commands work, but `deriv auth login` fails/i);
+  expect(contributing).toMatch(/without `DERIV_CLI_CLIENT_ID` it builds and the public commands work, but `deriv auth login` exits `1`/i);
   expect(contributing).not.toMatch(/needs `DERIV_CLI_ENV=production` and `DERIV_CLI_CLIENT_ID`/);
 });
 
@@ -204,4 +204,75 @@ test("[PRC-003] CONTRIBUTING.md includes the Versioning subsection at the end of
   ]) {
     expect(versioning, term).toContain(term);
   }
+});
+
+function settingUp(): string {
+  const contributing = read("CONTRIBUTING.md");
+  const start = contributing.indexOf("\n## Setting up\n");
+  expect(start).toBeGreaterThan(-1);
+  const end = contributing.indexOf("\n## ", start + 1);
+  return contributing.slice(start, end === -1 ? undefined : end);
+}
+
+const engineFloors = () =>
+  (JSON.parse(read("package.json")) as { engines: { node: string } }).engines.node
+    .split("||")
+    .map((range) => /^(?:\^|>=)(\d+\.\d+\.\d+)$/.exec(range.trim())?.[1] ?? range);
+
+test("[CEN-006] Setting up documents the staging default client ID", () => {
+  const build = settingUp();
+  const text = flat(build);
+  expect(text).toContain("Staging builds use the official staging app by default");
+  expect(text).toContain("`DERIV_CLI_CLIENT_ID` overrides the default");
+  expect(text).toContain("Production builds have no default: the release build gets the official production ID from the `npm` environment.");
+  expect(text).toContain(
+    "To use the CLI against production, install the published package (`npm install -g @deriv-com/trading-cli`); a production build from source has no client ID unless you set `DERIV_CLI_CLIENT_ID`.",
+  );
+  expect(text).toMatch(/Production builds have no default.*`deriv auth login` exits `1`.*`DERIV_CLI_CLIENT_ID`/);
+  expect(text).not.toContain("still have no default");
+  expect(build).not.toContain("<your test app ID>");
+  expect(build).not.toContain("There's no default.");
+});
+
+test("[CEN-006] Setting up lists the hosts of each environment", () => {
+  const text = flat(settingUp());
+  for (const word of ["`DERIV_CLI_ENV`", "`api.derivws.com`", "`auth.deriv.com`", "`staging-api.derivws.com`", "`staging-auth.deriv.com`"]) {
+    expect(text, word).toContain(word);
+  }
+  expect(text).toContain("Any other value fails the build");
+  expect(text).toContain("`npm install -g .` runs the build again, with only the variables you give it");
+});
+
+test("[FMT-007] Setting up lists format:check after lint and documents format", () => {
+  const section = settingUp();
+  const checks = section.split("\n").filter((line) => line.startsWith("- `npm "));
+  const at = (command: string) => checks.findIndex((line) => line.startsWith(`- \`${command}\``));
+  expect(at("npm run lint")).toBeGreaterThan(-1);
+  expect(at("npm run format:check")).toBe(at("npm run lint") + 1);
+  expect(section).toMatch(/`npm run format`/);
+});
+
+test("[CLE-009] Setting up shows the clone install", () => {
+  const section = settingUp();
+  const blocks = [...section.matchAll(/```bash\n([\s\S]*?)```/g)].map(([, body]) => body ?? "");
+  const install = blocks.filter((block) => block.split("\n").some((line) => line.trim() === "npm install -g ."));
+  expect(install).toHaveLength(1);
+  const lines = install[0]!.split("\n");
+  const at = (command: string) => lines.findIndex((line) => line.trim() === command);
+  expect(at("npm ci")).toBeGreaterThan(-1);
+  expect(at("npm install -g .")).toBeGreaterThan(at("npm ci"));
+  expect(lines.findIndex((line) => line.startsWith("deriv --help"))).toBeGreaterThan(at("npm install -g ."));
+  expect(flat(section)).toMatch(/After you change a file in `src\/`, run `npm run build`/);
+});
+
+test("[PRC-003] Setting up says CI runs the checks on each engines floor and scans the git history for secrets", () => {
+  const text = flat(settingUp());
+  const ci = /CI runs the same checks on every pull request.*?\.(?=\s|$)/.exec(text)?.[0];
+  expect(ci).toBeDefined();
+  for (const floor of engineFloors()) expect(ci, floor).toContain(floor);
+  expect(text).toContain("scans the full git history for secrets");
+});
+
+test("[PRC-003] CONTRIBUTING.md links to no README anchor", () => {
+  expect(read("CONTRIBUTING.md")).not.toContain("README.md#");
 });
