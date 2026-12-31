@@ -29,11 +29,58 @@ Use Node.js 22.24.0 or later on Node 22, 24.24.0 or later on Node 24, or
 Run `npm run format` to fix formatting. Don't format `.ts`, `.mjs` or `.js`
 files by hand. All the checks must pass before you open a pull request.
 
-`npm run build` builds the CLI for staging, which is the default for
-development. A production build needs `DERIV_CLI_ENV=production`. Without
+CI runs the same checks on every pull request, on Node 22.24.0, 24.24.0 and
+26.15.1. CI also scans the full git history for secrets, including Deriv
+tokens and account IDs, and a finding fails the run.
+
+To work on the CLI, install the dependencies in your clone, which also builds
+it. Then install the CLI globally from the clone and run `deriv`:
+
+```bash
+npm ci
+npm install -g .
+deriv --help
+```
+
+After you change a file in `src/`, run `npm run build` before you run
+`deriv` again.
+
+`npm run build` reads `DERIV_CLI_ENV`, which is `production` or `staging`, and
+builds a CLI that connects to that environment only:
+
+| `DERIV_CLI_ENV` | Trading API gateway | Auth server |
+| --- | --- | --- |
+| `production` | `api.derivws.com` | `auth.deriv.com` |
+| `staging` | `staging-api.derivws.com` | `staging-auth.deriv.com` |
+
+When `DERIV_CLI_ENV` is unset, the build uses `staging`, so `npm ci` builds a
+CLI for development. Any other value fails the build. Nothing at run time
+changes the environment. A production build needs `DERIV_CLI_ENV=production`:
+
+```bash
+DERIV_CLI_ENV=production npm run build
+```
+
+`npm run build` also reads `DERIV_CLI_CLIENT_ID`, the sign-in app's client ID,
+and builds it in. Staging builds use the official staging app by default, so
+you need no client ID to sign in on a staging build. `DERIV_CLI_CLIENT_ID`
+overrides the default. Production builds have no default: the release build
+gets the official production ID from the `npm` environment. To use the CLI
+against production, install the published package
+(`npm install -g @deriv-com/trading-cli`); a production build from source has
+no client ID unless you set `DERIV_CLI_CLIENT_ID`. Without
 `DERIV_CLI_CLIENT_ID` it builds and the public commands work, but
-`deriv auth login` fails with a message saying so. See the Build environment
-section of the [README](README.md#build-environment).
+`deriv auth login` exits `1` and says the CLI was built without
+`DERIV_CLI_CLIENT_ID`.
+
+```bash
+DERIV_CLI_CLIENT_ID=<another app ID> npm run build
+```
+
+`npm install -g .` runs the build again, with only the variables you give
+it. For a custom build, pass the same variables to the install, such as
+`DERIV_CLI_CLIENT_ID=<another app ID> npm install -g .`, or run your custom
+`npm run build` after the install.
 
 ### Versioning
 

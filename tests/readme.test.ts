@@ -26,20 +26,6 @@ test("[CLE-009] Usage installs the CLI globally from npm and the README never ru
   expect(readme).not.toMatch(/\bnpx\b[^\n`]*\b(deriv|@deriv-com\/trading-cli)\b/);
 });
 
-test("[CLE-009] Usage keeps the clone install for contributors", () => {
-  const usage = section("Usage");
-  const blocks = [...usage.matchAll(/```bash\n([\s\S]*?)```/g)].map(([, body]) => body ?? "");
-  const install = blocks.find((block) => block.split("\n").some((line) => line.trim() === "npm install -g ."));
-  expect(install).toBeDefined();
-  const lines = install!.split("\n");
-  const at = (command: string) => lines.findIndex((line) => line.trim() === command);
-  const help = lines.findIndex((line) => line.startsWith("deriv --help"));
-  expect(at("npm ci")).toBeGreaterThan(-1);
-  expect(at("npm install -g .")).toBeGreaterThan(at("npm ci"));
-  expect(help).toBeGreaterThan(at("npm install -g ."));
-  expect(usage).toContain("npm run build");
-});
-
 test("[GAPI-013] Generic API calls comes after Trading and shows each command", () => {
   expect(readme.indexOf("\n## Generic API calls\n")).toBeGreaterThan(readme.indexOf("\n## Trading\n"));
   const generic = section("Generic API calls");
@@ -82,39 +68,6 @@ test("[GAPI-013] exit code 2 covers refused, unknown and invalid calls", () => {
   expect(row).toContain("`deriv api` refuses");
   expect(row).toContain("isn't on the confirmed list");
   expect(row).toContain("invalid payload");
-});
-
-test("[GAPI-013] Tooling explains the schema sync and the drift check", () => {
-  const schemas = section("Tooling");
-  const text = schemas.replace(/\s+/g, " ");
-  expect(schemas).toContain("### Schemas");
-  expect(schemas).toContain("npm run sync-schemas");
-  expect(schemas).toContain("npm run check-schemas");
-  expect(schemas).not.toContain(["DERIV_API_V2", "READ_TOKEN"].join("_"));
-  expect(text).toContain("It reads the public `deriv-com/deriv-api-schemas` mirror");
-  expect(text).toContain("It needs a `gh` login (any account, with no access to `deriv-api-v2`)");
-  expect(text).toContain("needs `unzip` on your `PATH`");
-  expect(text).toContain("The daily `Schemas drift check` workflow runs the same check.");
-  expect(text).toContain("While the copy is behind, it opens one issue and keeps it updated.");
-  expect(text).toContain("Once a pull request that updates the schemas has merged, its next run closes the issue.");
-  for (const gone of [["chore", "sync-schemas"].join("/"), "Sync API schemas", "GitHub App", "org read App", "sync pull request"]) {
-    expect(schemas, gone).not.toContain(gone);
-  }
-});
-
-test("[SCH-014] Tooling says how the drift issue is titled and found", () => {
-  const text = section("Tooling").replace(/\s+/g, " ");
-  expect(text).toContain("API schemas are behind production_v20261119_0");
-  expect(text).toContain("`schemas-drift`");
-  expect(text).toContain(
-    'when the check names no latest release (for example, the mirror can\'t be read), the issue is titled "The schemas drift check failed on <date>".',
-  );
-  expect(text).toContain('A republished release is titled "API schemas republished on <date>: <tag>"');
-  expect(text).toContain("The daily `Schemas drift check` workflow runs the same check.");
-  expect(text).toContain("While the copy is behind, it opens one issue and keeps it updated.");
-  expect(text).toContain(
-    "A later run keeps the title unless it names a release and gives a different title. A republished release keeps the date in its title.",
-  );
 });
 
 test("[GAPI-020] the README explains the payload forms, the schema hint, did you mean and the schema summary", () => {
@@ -408,107 +361,6 @@ test("[AUTH-032] the Sign-in section documents the 127.0.0.1 listener on a free 
   expect(signIn).not.toContain("http://127.0.0.1/callback");
 });
 
-test("[E2E-014] The subsection", () => {
-  const tooling = section("Tooling");
-  const start = tooling.indexOf("\n### End-to-end tests\n");
-  expect(start).toBeGreaterThan(-1);
-  const next = tooling.indexOf("\n### ", start + 1);
-  const text = tooling.slice(start, next === -1 ? undefined : next).replace(/\s+/g, " ");
-  for (const name of [
-    "npm run test:e2e",
-    "npm run test:e2e:signed-in",
-    "`e2e.yml`",
-    "`smoke`",
-    "`regression`",
-    "`E2E_STAGING_EMAIL`",
-    "`E2E_STAGING_PASSWORD`",
-    "`E2E_PRODUCTION_EMAIL`",
-    "`E2E_PRODUCTION_PASSWORD`",
-    "`E2E_PRODUCTION_CLIENT_ID`",
-    "`E2E_USER_AGENT`",
-  ]) {
-    expect(text, name).toContain(name);
-  }
-  expect(text).not.toContain("E2E_STAGING_CLIENT_ID");
-  expect(text).toContain("signed out of staging");
-  expect(text).not.toContain("http://localhost:28743/callback");
-  expect(text).toContain("`npm run test:e2e` rebuilds `dist/`");
-  expect(text).toContain("the rebuild keeps the client ID of the build already in `dist/`");
-  expect(text).toContain("Below a failed test, they print the command and check that failed, such as `deriv trade buy: exits 0`");
-  expect(text).toContain("A timeout prints `timed out`, and any other error prints only `unexpected error`");
-  expect(text).not.toContain("print only each test's name");
-  expect(text).toContain("set `environment` to `production`");
-  expect(text).toContain(
-    "Start a run by hand from `master` with `environment` set to `production`, `test_suite` set to `smoke` and `package_version` set to the published version",
-  );
-  expect(text).toContain("Leave `package_version` empty to build from source.");
-  expect(text).toContain("It signs in with the client ID built into the published package.");
-  expect(text).not.toContain("production test app");
-  expect(text).toContain(
-    "the variable `E2E_PRODUCTION_CLIENT_ID`, which is set to the official production app's ID once it is live, used by runs that build from source",
-  );
-  expect(text).toContain(
-    "The official production app has the redirect `http://127.0.0.1/deriv-trading-cli/callback` (any port) and the scopes `trade`, `account_manage` and `offline_access`.",
-  );
-  expect(text).toContain("The GitHub environment `e2e-staging`, with no branch or tag rule");
-  expect(text).toContain("`e2e-production`, which allows only the `master` branch and `production_V*` tags");
-  expect(text).not.toContain("each limited to `master`");
-  expect(text).toContain("pull requests from Dependabot, which get no Actions or environment secrets");
-  expect(text).toContain(
-    "Runs on one environment queue one after another. GitHub keeps only the newest waiting run, so a waiting run (a pull request check or the nightly regression) is cancelled when another run queues behind it; rerun it from the Actions page.",
-  );
-  expect(text).toContain("Pull requests run `smoke`.");
-  expect(text).toContain("The weekday run is `regression`.");
-  expect(text).not.toContain("e2e-signed-in.yml");
-  expect(text).not.toMatch(/limited to the `master` branch/);
-  expect(text).toContain(
-    "In `e2e-staging`: the secrets `E2E_STAGING_EMAIL` and `E2E_STAGING_PASSWORD` (the staging test account) and `E2E_USER_AGENT`",
-  );
-  expect(text).toContain(
-    "In `e2e-production`: the secrets `E2E_PRODUCTION_EMAIL` and `E2E_PRODUCTION_PASSWORD` (the production test account) and `E2E_USER_AGENT`",
-  );
-});
-
-test("[PUB-014] Releasing tells maintainers how a release is made", () => {
-  const releasing = section("Releasing").replace(/\s+/g, " ");
-  for (const words of [
-    "publish.yml",
-    "production_V<YYYYMMDD>_<n>",
-    "`npm` environment",
-    "reviewed pull request",
-    "0.1.0",
-    '"private": true',
-    "--provenance",
-    "DERIV_CLI_CLIENT_ID",
-    "npm ci --ignore-scripts",
-    "`production_V*` tags",
-    "tag ruleset",
-    "trusted publishing",
-    "`npm publish --provenance`",
-    "Allow `npm publish`",
-    "no token",
-    "Keep **Prevent self-review** off on the `npm` environment",
-    "a required reviewer can start and approve the same run",
-    "reject every stage that `npm stage list @deriv-com/trading-cli` shows, and never approve one",
-    "If the failed run used `npm publish`, re-run `publish.yml` for the same tag",
-    "If it used `npm stage publish`, create a new production tag and GitHub Release from a commit on `master` with the direct-publish workflow",
-    "Allow administrators to bypass configured protection rules",
-    "isn't newer than npm's `latest`",
-    "`npm stage reject <stage-id>`",
-    "`origin/master`",
-    "ruleset for `master`",
-    "`secrets-scan`",
-    "`actions: read`",
-    "`GITHUB_TOKEN`",
-    "`CI` push run (`ci.yml`)",
-    "`success`",
-    "`package.json`, `README.md`, and `LICENSE`",
-  ]) {
-    expect(releasing, words).toContain(words);
-  }
-  expect(releasing).not.toContain("once one is added");
-});
-
 test("[PAPI-003] Exit codes section says an empty or blank API message falls back", () => {
   const codes = section("Exit codes").replace(/\s+/g, " ");
   expect(codes).toContain(
@@ -565,52 +417,6 @@ test("[AUTH-025] the logout paragraphs say a token may remain when the keychain 
   expect(logout).toContain("If the keychain is empty, there's nothing to delete there.");
   expect(logout).toContain("refuses access (including on Linux), or can't be loaded, logout says a token may remain there and exits `1`");
   expect(logout).toContain("When logout exits `1`, it doesn't say you're signed out.");
-});
-
-test("[PUB-013] Releasing lists npm-shrinkwrap.json in the packed package contents", () => {
-  const releasing = section("Releasing").replace(/\s+/g, " ");
-  const sentence = releasing.split(/(?<=\.) /).find((text) => text.startsWith("The package holds only"));
-  expect(sentence).toBeDefined();
-  for (const file of ["`dist/`", "`schemas/`", "`package.json`", "`README.md`", "`LICENSE`", "`npm-shrinkwrap.json`"]) {
-    expect(sentence, file).toContain(file);
-  }
-  expect(releasing).toContain("only for installs with npm");
-  expect(releasing).toContain("other package managers ignore it");
-});
-
-test("[CLE-006] Releasing says to bump version with npm version so the shrinkwrap follows", () => {
-  const releasing = section("Releasing").replace(/\s+/g, " ");
-  expect(releasing).toContain("`npm version <version> --no-git-tag-version`");
-  expect(releasing).toContain("`package.json` and `npm-shrinkwrap.json`");
-});
-
-test("[PUB-014] Releasing says the same pull request moves the changelog entries under the new version", () => {
-  const releasing = section("Releasing").replace(/\s+/g, " ");
-  expect(releasing).toContain(
-    "The same pull request moves the `## [Unreleased]` entries in `CHANGELOG.md` under a `## [<version>] - <date>` heading and updates the `[Unreleased]` compare link and the new version's link to the release tag.",
-  );
-  expect(releasing.indexOf("`npm version <version> --no-git-tag-version`")).toBeLessThan(releasing.indexOf("The same pull request moves"));
-});
-
-test("[RTAG-001] Releasing says the tag, the changelog links and the heading's date come from the release milestone's name", () => {
-  const releasing = section("Releasing").replace(/\s+/g, " ");
-  const sentence =
-    "Take the tag from the release milestone's name: the release bot names the tag after the milestone and never renames the milestone, so the links and the date in `## [<version>] - <date>` follow the milestone. If the release is published under a different tag, for example a new release after a pre-release or a failed publish, a follow-up pull request points the links and the date at that tag.";
-  const bump = "The same pull request moves the `## [Unreleased]` entries";
-  const preflight = "The job first runs `scripts/publish-preflight.mjs`";
-  expect(releasing).toContain(sentence);
-  expect(releasing).toContain(bump);
-  expect(releasing).toContain(preflight);
-  expect(releasing.indexOf(bump)).toBeLessThan(releasing.indexOf(sentence));
-  expect(releasing.indexOf(sentence)).toBeLessThan(releasing.indexOf(preflight));
-});
-
-test("[PUB-014] Releasing says what a local npm publish runs, what skips it and how to preview the package", () => {
-  const releasing = section("Releasing").replace(/\s+/g, " ");
-  expect(releasing).toContain(
-    "A local `npm publish` runs the preflight through `prepublishOnly`, which refuses unless the release variables are set, and the build refuses anything but a production build during `npm publish`. On npm 11 (Node 24, the `.nvmrc` version), `--ignore-scripts` skips the hook and the guard. npm 10 (Node 22) still runs `prepare`, which rebuilds `dist`, and during `npm publish` the build guard still applies. Publishing a packed tarball (`npm publish <tarball>`) runs no scripts. Set the package on npm to require 2FA and disallow tokens. Trusted publishing still works with that setting, and a maintainer's own publish needs 2FA. `npm publish --dry-run` runs the preflight too, so on npm 11 build first with `DERIV_CLI_ENV=production npm run build`, then run `npm pack --dry-run --ignore-scripts` to preview the package.",
-  );
-  expect(releasing).not.toContain("outside the release workflow");
 });
 
 test("[AUTH-023] Sign-in says a 401 or 403 account list revokes and discards the token and fails with exit 3 or 4", () => {
@@ -677,30 +483,6 @@ test("[AUTH-029] Sign-in documents offline_access, automatic refresh and the sig
     "Both tokens are also revoked when a refresh can't store the new ones, and your earlier sign-in's tokens when you sign in again.",
   );
   expect(section("Exit codes")).toContain("its refresh token was refused (`400`, `401` or `403` from `/oauth2/token`) or has expired");
-});
-
-test("[FMT-007] Tooling lists format:check after lint and documents format", () => {
-  const tooling = section("Tooling");
-  const block = /```bash\n([\s\S]*?)```/.exec(tooling)?.[1]?.split("\n") ?? [];
-  expect(block.indexOf("npm run lint")).toBeGreaterThan(-1);
-  expect(block.indexOf("npm run format:check")).toBe(block.indexOf("npm run lint") + 1);
-  expect(block.indexOf("npm test")).toBe(block.indexOf("npm run format:check") + 1);
-  expect(tooling).toMatch(/`npm run format`/);
-});
-
-test("[CEN-006] Build environment documents the staging default client ID", () => {
-  const build = section("Build environment");
-  const text = build.replace(/\s+/g, " ");
-  expect(text).toContain("Staging builds use the official staging app by default");
-  expect(text).toContain("`DERIV_CLI_CLIENT_ID` overrides the default");
-  expect(text).toContain("Production builds have no default: the release build gets the official production ID from the `npm` environment.");
-  expect(text).toContain(
-    "Once the CLI is published, install the published package (`npm install -g @deriv-com/trading-cli`) to use it against production; a production build from source has no client ID unless you set `DERIV_CLI_CLIENT_ID`.",
-  );
-  expect(text).toMatch(/Production builds have no default.*`deriv auth login` exits `1`.*`DERIV_CLI_CLIENT_ID`/);
-  expect(text).not.toContain("still have no default");
-  expect(build).not.toContain("<your test app ID>");
-  expect(build).not.toContain("There's no default.");
 });
 
 function confirmationBoundary(text: string): void {
@@ -852,7 +634,6 @@ test("[CFG-005] the README's output formats name deriv config get path with --ve
 });
 
 test("[PRC-007] Contributing and security comes last and links the community files", () => {
-  expect(readme.indexOf("\n## Contributing and security\n")).toBeGreaterThan(readme.indexOf("\n## Releasing\n"));
   const community = section("Contributing and security");
   const start = readme.indexOf("\n## Contributing and security\n");
   expect(readme.indexOf("\n## ", start + 1)).toBe(-1);
@@ -891,4 +672,45 @@ test("[CLS-014] the Output formats section documents colors, borders, --no-color
 
 test("[CLS-014] the --follow redraw paragraph says the redraw and the cut count the border lines", () => {
   expect(readme.replace(/\s+/g, " ")).toContain("the redraw and the cut count the border lines");
+});
+
+test("[PRC-008] Usage states the supported Node.js versions before the install block", () => {
+  const usage = section("Usage");
+  const engines = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { engines: { node: string } }).engines.node;
+  const floors = engines.split("||").map((range) => /^(?:\^|>=)(\d+\.\d+\.\d+)$/.exec(range.trim())?.[1]);
+  expect(floors, `every part of "${engines}" must be ^X.Y.Z or >=X.Y.Z`).not.toContain(undefined);
+  const install = usage.indexOf("npm install -g @deriv-com/trading-cli");
+  expect(install).toBeGreaterThan(-1);
+  for (const floor of floors) {
+    const at = usage.indexOf(floor!);
+    expect(at, floor).toBeGreaterThan(-1);
+    expect(at, floor).toBeLessThan(install);
+  }
+});
+
+test("[PRC-008] the README has no maintainer sections", () => {
+  for (const heading of ["\n## Releasing\n", "\n## Tooling\n", "\n## Build environment\n", "\n### End-to-end tests\n", "\n### Schemas\n"]) {
+    expect(readme, heading.trim()).not.toContain(heading);
+  }
+});
+
+test("[PRC-008] every anchor link in README.md and CONTRIBUTING.md names a README heading", () => {
+  const slug = (heading: string) =>
+    heading
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s-]/gu, "")
+      .replace(/ /g, "-");
+  const anchors = new Set([...readme.matchAll(/^#{1,6} (.+)$/gm)].map(([, heading]) => slug(heading!)));
+  const contributing = readFileSync(new URL("../CONTRIBUTING.md", import.meta.url), "utf8");
+  const links = [
+    ...readme.matchAll(/\]\(#([^)]+)\)/g),
+    ...readme.matchAll(/\]\(README\.md#([^)]+)\)/g),
+    ...contributing.matchAll(/\]\(README\.md#([^)]+)\)/g),
+  ].map(([, anchor]) => anchor!);
+  for (const anchor of links) expect(anchors, anchor).toContain(anchor);
+});
+
+test("[CLE-009] Usage has no clone install", () => {
+  const blocks = [...section("Usage").matchAll(/```bash\n([\s\S]*?)```/g)].map(([, body]) => body ?? "");
+  for (const block of blocks) expect(block.split("\n").map((line) => line.trim())).not.toContain("npm install -g .");
 });
